@@ -1,0 +1,6 @@
+{
+  "name": "Buku Order Harian Fresh Coconut",
+  "description": "Buku laporan order harian digital bergaya agenda bisnis untuk operasional Fresh Coconut dengan navigasi kalender, swipe halaman, rekap cup, ekspor CSV/PDF, dan integrasi Supabase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

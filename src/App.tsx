@@ -48,6 +48,7 @@ import { OrderFormModal } from './components/OrderFormModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { RecapView } from './components/RecapView';
 import { SupabaseConfigView } from './components/SupabaseConfigModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 type AppTab = 'ledger' | 'recap' | 'settings';
 
@@ -254,11 +255,11 @@ export default function App() {
       (acc, o) => {
         acc.totalOrders += 1;
         acc.totalCups += Number(o.cupCount) || 0;
-        if (o.status === 'Baru') acc.baru += 1;
-        if (o.status === 'Selesai') acc.selesai += 1;
+        if (o.status === 'Belum Bayar' || o.status === 'DP') acc.belumBayar += 1;
+        if (o.status === 'Lunas') acc.lunas += 1;
         return acc;
       },
-      { totalOrders: 0, totalCups: 0, baru: 0, selesai: 0 }
+      { totalOrders: 0, totalCups: 0, belumBayar: 0, lunas: 0 }
     );
   }, [orders]);
 
@@ -333,20 +334,21 @@ export default function App() {
     };
 
     try {
+      const displayLabel = config.statusValues[nextStatus] || nextStatus;
       if (supabaseClient) {
         await updateOrderInSupabase(supabaseClient, config, order.id, payload);
         await refreshDailyOrders();
-        showToast('success', `Status "${order.customerName}" diubah menjadi ${nextStatus}.`);
+        showToast('success', `Status bayar "${order.customerName}" diubah menjadi ${displayLabel}.`);
       } else {
         setSessionFallbackOrders((prev) =>
           prev.map((item) =>
-            item.id === order.id ? { ...item, status: nextStatus } : item
+            item.id === order.id ? { ...item, status: nextStatus, rawStatus: nextStatus } : item
           )
         );
-        showToast('success', `Status diubah menjadi ${nextStatus} (Mode Lokal).`);
+        showToast('success', `Status bayar diubah menjadi ${nextStatus} (Mode Lokal).`);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal mengubah status di Supabase.';
+      const msg = err instanceof Error ? err.message : 'Gagal mengubah status bayar di Supabase.';
       showToast('error', msg);
     }
   };
@@ -617,9 +619,12 @@ export default function App() {
                       </button>
                     </div>
 
-                    <p className="hidden lg:block text-xs text-[#617368]">
-                      Geser kiri / kanan atau gunakan tombol panah untuk membalik halaman
-                    </p>
+                    <div className="flex items-center gap-3">
+                      <p className="hidden lg:block text-xs text-[#617368]">
+                        Geser kiri / kanan untuk membalik halaman
+                      </p>
+                      <PWAInstallButton />
+                    </div>
                   </div>
 
                   {/* Daily Summary KPI Strip */}
@@ -641,15 +646,15 @@ export default function App() {
                       </p>
                     </div>
                     <div className="px-5 py-3.5 sm:px-8 sm:py-4">
-                      <p className="text-xs font-medium text-[#556B5D]">Order Baru</p>
-                      <p className="font-mono text-xl sm:text-2xl font-semibold text-[#0369A1] tabular-nums mt-0.5">
-                        {dailySummary.baru}
+                      <p className="text-xs font-medium text-[#556B5D]">Belum Lunas / DP</p>
+                      <p className="font-mono text-xl sm:text-2xl font-semibold text-[#B45309] tabular-nums mt-0.5">
+                        {dailySummary.belumBayar}
                       </p>
                     </div>
                     <div className="px-5 py-3.5 sm:px-8 sm:py-4">
-                      <p className="text-xs font-medium text-[#556B5D]">Order Selesai</p>
+                      <p className="text-xs font-medium text-[#556B5D]">Sudah Lunas</p>
                       <p className="font-mono text-xl sm:text-2xl font-semibold text-[#15803D] tabular-nums mt-0.5">
-                        {dailySummary.selesai}
+                        {dailySummary.lunas}
                       </p>
                     </div>
                   </div>
@@ -671,9 +676,9 @@ export default function App() {
                       <div
                         className="flex items-center gap-1 p-1 bg-[#EFF4F0] rounded-xl overflow-x-auto"
                         role="tablist"
-                        aria-label="Filter status pesanan"
+                        aria-label="Filter status bayar pesanan"
                       >
-                        {(['Semua', 'Baru', 'Diproses', 'Selesai', 'Batal'] as const).map(
+                        {(['Semua', 'Belum Bayar', 'DP', 'Lunas', 'Batal'] as const).map(
                           (st) => (
                             <button
                               key={st}
@@ -790,7 +795,7 @@ export default function App() {
                                 <th className="py-3 px-4 min-w-[140px]">Nama</th>
                                 <th className="py-3 px-4 min-w-[130px]">Nomor Kontak</th>
                                 <th className="py-3 px-3 w-20 text-center">Jam</th>
-                                <th className="py-3 px-4 w-32">Status</th>
+                                <th className="py-3 px-4 w-36">Status Bayar</th>
                                 <th className="py-3 px-4 min-w-[220px]">Alamat</th>
                                 <th className="no-print py-3 px-4 w-28 text-right">Aksi</th>
                               </tr>
@@ -820,13 +825,19 @@ export default function App() {
                                     <span className="no-print">
                                       <StatusLabel
                                         status={order.status}
+                                        rawStatus={order.rawStatus}
+                                        statusValues={config.statusValues}
                                         onChange={(next) =>
                                           void handleQuickStatusChange(order, next)
                                         }
                                       />
                                     </span>
                                     <span className="hidden print:inline">
-                                      <StatusLabel status={order.status} />
+                                      <StatusLabel
+                                        status={order.status}
+                                        rawStatus={order.rawStatus}
+                                        statusValues={config.statusValues}
+                                      />
                                     </span>
                                   </td>
                                   <td className="py-3 px-4 text-xs sm:text-sm text-[#35483C] whitespace-pre-line leading-relaxed">
@@ -878,6 +889,8 @@ export default function App() {
                                 </div>
                                 <StatusLabel
                                   status={order.status}
+                                  rawStatus={order.rawStatus}
+                                  statusValues={config.statusValues}
                                   onChange={(next) => void handleQuickStatusChange(order, next)}
                                 />
                               </div>
@@ -1019,6 +1032,8 @@ export default function App() {
           {toast.text}
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }

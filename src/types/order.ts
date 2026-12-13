@@ -1,4 +1,4 @@
-export type OrderStatus = 'Baru' | 'Diproses' | 'Selesai' | 'Batal';
+export type OrderStatus = 'Belum Bayar' | 'DP' | 'Lunas' | 'Batal';
 
 export interface OrderRecord {
   /** Primary key from Supabase (or temporary session id when local preview is active) */
@@ -13,9 +13,9 @@ export interface OrderRecord {
   phone: string;
   /** Time in 24-hour HH:mm format */
   orderTime: string;
-  /** Canonical status */
+  /** Canonical payment status */
   status: OrderStatus;
-  /** Raw status value from database */
+  /** Raw payment status value from database */
   rawStatus?: string;
   /** Multi-line delivery address */
   address: string;
@@ -46,9 +46,9 @@ export interface ColumnMapping {
 }
 
 export interface StatusValueMapping {
-  Baru: string;
-  Diproses: string;
-  Selesai: string;
+  'Belum Bayar': string;
+  DP: string;
+  Lunas: string;
   Batal: string;
 }
 
@@ -75,8 +75,8 @@ export interface DailyRecapItem {
   date: string;
   totalOrders: number;
   totalCups: number;
-  baruCount: number;
-  diprosesCount: number;
-  selesaiCount: number;
+  belumBayarCount: number;
+  dpCount: number;
+  lunasCount: number;
   batalCount: number;
 }

@@ -20,7 +20,7 @@ export function exportDailyOrdersToCsv(dateStr: string, orders: OrderRecord[]): 
     'Nama Pelanggan',
     'Nomor Kontak',
     'Jam',
-    'Status',
+    'Status Bayar',
     'Alamat',
     'ID Referensi',
   ];
@@ -30,10 +30,9 @@ export function exportDailyOrdersToCsv(dateStr: string, orders: OrderRecord[]): 
     order.orderDate,
     order.cupCount,
     order.customerName,
-    // Excel formula syntax preserves leading zero cleanly when opened in Excel
     `="${order.phone.replace(/"/g, '')}"`,
     order.orderTime,
-    order.status,
+    order.rawStatus || order.status,
     order.address.replace(/\r?\n/g, ' | '),
     order.id,
   ]);
@@ -74,9 +73,9 @@ export function exportRecapToCsv(recaps: DailyRecapItem[], startDate: string, en
     'Hari',
     'Total Pesanan',
     'Total Cup',
-    'Baru',
-    'Diproses',
-    'Selesai',
+    'Belum Bayar',
+    'DP',
+    'Lunas',
     'Batal',
   ];
 
@@ -85,9 +84,9 @@ export function exportRecapToCsv(recaps: DailyRecapItem[], startDate: string, en
     formatIndonesianDay(r.date),
     r.totalOrders,
     r.totalCups,
-    r.baruCount,
-    r.diprosesCount,
-    r.selesaiCount,
+    r.belumBayarCount,
+    r.dpCount,
+    r.lunasCount,
     r.batalCount,
   ]);
 

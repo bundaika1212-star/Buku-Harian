@@ -1,9 +1,11 @@
 import React from 'react';
-import { CheckCircle2, Clock, RefreshCw, XCircle } from 'lucide-react';
-import { OrderStatus } from '../types/order';
+import { CheckCircle2, Clock, Coins, XCircle } from 'lucide-react';
+import { OrderStatus, StatusValueMapping } from '../types/order';
 
 interface StatusBadgeProps {
   status: OrderStatus;
+  rawStatus?: string;
+  statusValues?: StatusValueMapping;
   onChange?: (next: OrderStatus) => void;
   disabled?: boolean;
 }
@@ -16,17 +18,17 @@ const STATUS_META: Record<
     icon: React.FC<{ className?: string }>;
   }
 > = {
-  Baru: {
-    textClass: 'text-[#0369A1]',
-    borderClass: 'border-[#BAE6FD]',
-    icon: Clock,
-  },
-  Diproses: {
+  'Belum Bayar': {
     textClass: 'text-[#B45309]',
     borderClass: 'border-[#FDE68A]',
-    icon: RefreshCw,
+    icon: Clock,
   },
-  Selesai: {
+  DP: {
+    textClass: 'text-[#0369A1]',
+    borderClass: 'border-[#BAE6FD]',
+    icon: Coins,
+  },
+  Lunas: {
     textClass: 'text-[#15803D]',
     borderClass: 'border-[#BBF7D0]',
     icon: CheckCircle2,
@@ -40,11 +42,21 @@ const STATUS_META: Record<
 
 export const StatusLabel: React.FC<StatusBadgeProps> = ({
   status,
+  rawStatus,
+  statusValues,
   onChange,
   disabled,
 }) => {
-  const meta = STATUS_META[status] || STATUS_META.Baru;
+  const meta = STATUS_META[status] || STATUS_META['Belum Bayar'];
   const Icon = meta.icon;
+
+  const getOptionLabel = (key: OrderStatus) => {
+    const dbVal = statusValues?.[key];
+    if (dbVal && dbVal.toLowerCase() !== key.toLowerCase()) {
+      return dbVal;
+    }
+    return key;
+  };
 
   if (onChange) {
     return (
@@ -54,13 +66,13 @@ export const StatusLabel: React.FC<StatusBadgeProps> = ({
           value={status}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value as OrderStatus)}
-          aria-label={`Ubah status pesanan (${status})`}
+          aria-label={`Ubah status bayar (${rawStatus || status})`}
           className={`bg-transparent text-xs font-semibold ${meta.textClass} border-b ${meta.borderClass} focus:outline-none focus:border-[#1B5E3A] py-0.5 pr-1 cursor-pointer disabled:opacity-50`}
         >
-          <option value="Baru">Baru</option>
-          <option value="Diproses">Diproses</option>
-          <option value="Selesai">Selesai</option>
-          <option value="Batal">Batal</option>
+          <option value="Belum Bayar">{getOptionLabel('Belum Bayar')}</option>
+          <option value="DP">{getOptionLabel('DP')}</option>
+          <option value="Lunas">{getOptionLabel('Lunas')}</option>
+          <option value="Batal">{getOptionLabel('Batal')}</option>
         </select>
       </div>
     );
@@ -69,7 +81,7 @@ export const StatusLabel: React.FC<StatusBadgeProps> = ({
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${meta.textClass}`}>
       <Icon className="w-3.5 h-3.5 shrink-0" />
-      <span>{status}</span>
+      <span>{rawStatus || getOptionLabel(status)}</span>
     </span>
   );
 };

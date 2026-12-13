@@ -30,7 +30,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [orderTime, setOrderTime] = useState('09:00');
-  const [status, setStatus] = useState<OrderStatus>('Baru');
+  const [status, setStatus] = useState<OrderStatus>('Belum Bayar');
   const [address, setAddress] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -48,7 +48,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       setCustomerName('');
       setPhone('');
       setOrderTime(getCurrentTimeJakarta());
-      setStatus('Baru');
+      setStatus('Belum Bayar');
       setAddress('');
     }
     setLocalError(null);
@@ -222,7 +222,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               htmlFor="orderStatus"
               className="block text-xs font-semibold text-[#2E4235] mb-1.5"
             >
-              Status Pesanan
+              Status Bayar
             </label>
             <select
               id="orderStatus"
@@ -230,9 +230,9 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               onChange={(e) => setStatus(e.target.value as OrderStatus)}
               className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#CBD6CE] bg-white text-sm font-medium text-[#17231C] focus:outline-none focus:ring-2 focus:ring-[#1B5E3A]/25 focus:border-[#1B5E3A]"
             >
-              <option value="Baru">Baru</option>
-              <option value="Diproses">Diproses</option>
-              <option value="Selesai">Selesai</option>
+              <option value="Belum Bayar">Belum Bayar</option>
+              <option value="DP">DP</option>
+              <option value="Lunas">Lunas</option>
               <option value="Batal">Batal</option>
             </select>
           </div>

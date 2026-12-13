@@ -63,16 +63,16 @@ export const RecapView: React.FC<RecapViewProps> = ({
         date: o.orderDate,
         totalOrders: 0,
         totalCups: 0,
-        baruCount: 0,
-        diprosesCount: 0,
-        selesaiCount: 0,
+        belumBayarCount: 0,
+        dpCount: 0,
+        lunasCount: 0,
         batalCount: 0,
       };
       existing.totalOrders += 1;
       existing.totalCups += Number(o.cupCount) || 0;
-      if (o.status === 'Baru') existing.baruCount += 1;
-      if (o.status === 'Diproses') existing.diprosesCount += 1;
-      if (o.status === 'Selesai') existing.selesaiCount += 1;
+      if (o.status === 'Belum Bayar') existing.belumBayarCount += 1;
+      if (o.status === 'DP') existing.dpCount += 1;
+      if (o.status === 'Lunas') existing.lunasCount += 1;
       if (o.status === 'Batal') existing.batalCount += 1;
       map.set(o.orderDate, existing);
     }
@@ -84,12 +84,12 @@ export const RecapView: React.FC<RecapViewProps> = ({
       (acc, r) => ({
         orders: acc.orders + r.totalOrders,
         cups: acc.cups + r.totalCups,
-        baru: acc.baru + r.baruCount,
-        diproses: acc.diproses + r.diprosesCount,
-        selesai: acc.selesai + r.selesaiCount,
+        belumBayar: acc.belumBayar + r.belumBayarCount,
+        dp: acc.dp + r.dpCount,
+        lunas: acc.lunas + r.lunasCount,
         batal: acc.batal + r.batalCount,
       }),
-      { orders: 0, cups: 0, baru: 0, diproses: 0, selesai: 0, batal: 0 }
+      { orders: 0, cups: 0, belumBayar: 0, dp: 0, lunas: 0, batal: 0 }
     );
   }, [dailyRecaps]);
 
@@ -175,15 +175,15 @@ export const RecapView: React.FC<RecapViewProps> = ({
           </p>
         </div>
         <div className="p-4 sm:px-6">
-          <p className="text-xs font-medium text-[#556B5D]">Order Selesai</p>
+          <p className="text-xs font-medium text-[#556B5D]">Sudah Lunas</p>
           <p className="font-mono text-2xl font-semibold text-[#15803D] tabular-nums mt-1">
-            {totals.selesai}
+            {totals.lunas}
           </p>
         </div>
         <div className="p-4 sm:px-6">
-          <p className="text-xs font-medium text-[#556B5D]">Baru &amp; Diproses</p>
+          <p className="text-xs font-medium text-[#556B5D]">Belum Lunas (Belum Bayar / DP)</p>
           <p className="font-mono text-2xl font-semibold text-[#B45309] tabular-nums mt-1">
-            {totals.baru + totals.diproses}
+            {totals.belumBayar + totals.dp}
           </p>
         </div>
       </div>
@@ -217,9 +217,9 @@ export const RecapView: React.FC<RecapViewProps> = ({
                 <th className="py-3 px-3">Hari</th>
                 <th className="py-3 px-3 text-right">Total Pesanan</th>
                 <th className="py-3 px-3 text-right">Total Cup</th>
-                <th className="py-3 px-3 text-right">Baru</th>
-                <th className="py-3 px-3 text-right">Diproses</th>
-                <th className="py-3 px-3 text-right">Selesai</th>
+                <th className="py-3 px-3 text-right">Belum Bayar</th>
+                <th className="py-3 px-3 text-right">DP</th>
+                <th className="py-3 px-3 text-right">Lunas</th>
                 <th className="py-3 px-3 text-right">Batal</th>
               </tr>
             </thead>
@@ -240,14 +240,14 @@ export const RecapView: React.FC<RecapViewProps> = ({
                   <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-[#14482C]">
                     {row.totalCups}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#0369A1]">
-                    {row.baruCount}
-                  </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums text-[#B45309]">
-                    {row.diprosesCount}
+                    {row.belumBayarCount}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#0369A1]">
+                    {row.dpCount}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums text-[#15803D]">
-                    {row.selesaiCount}
+                    {row.lunasCount}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums text-[#B91C1C]">
                     {row.batalCount}

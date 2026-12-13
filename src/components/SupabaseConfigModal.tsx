@@ -17,6 +17,7 @@ import {
 } from '../types/order';
 import {
   autoDetectColumnMapping,
+  autoDetectStatusValues,
   createSupabaseClientInstance,
   fetchSampleRows,
   inspectSupabaseTables,
@@ -123,11 +124,17 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
 
         if (orderGuess.columns.length > 0) {
           const detected = autoDetectColumnMapping(orderGuess.columns);
+          const detectedStatusValues =
+            rows.length > 0
+              ? autoDetectStatusValues(rows, detected.columns.status, draft.statusValues)
+              : draft.statusValues;
+
           setDraft((prev) => ({
             ...prev,
             tableName: orderGuess.tableName,
             dateColumnType: detected.dateColumnType,
             columns: detected.columns,
+            statusValues: detectedStatusValues,
           }));
 
           setStatusMessage({
@@ -507,18 +514,18 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
               {renderColumnInput('Kolom Nama Pelanggan', 'customerName', 'nama')}
               {renderColumnInput('Kolom Nomor Kontak', 'phone', 'no_kontak')}
               {renderColumnInput('Kolom Jam Order', 'orderTime', 'jam')}
-              {renderColumnInput('Kolom Status', 'status', 'status')}
+              {renderColumnInput('Kolom Status Bayar', 'status', 'status_bayar')}
               {renderColumnInput('Kolom Alamat', 'address', 'alamat')}
             </div>
           </div>
 
-          {/* Status Value Mapping */}
+          {/* Payment Status Value Mapping */}
           <div className="pt-4 border-t border-[#E2E9E3] space-y-3">
             <h3 className="text-xs font-semibold text-[#2E4235]">
-              Nilai Status di Database WebApp Admin (Contoh: &quot;Proses&quot; atau &quot;Diproses&quot;)
+              Nilai Status Bayar di Database WebApp Admin (Contoh: &quot;Lunas&quot;, &quot;Sudah Bayar&quot;, &quot;Belum Bayar&quot;, &quot;DP&quot;)
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {(['Baru', 'Diproses', 'Selesai', 'Batal'] as const).map((key) => (
+              {(['Belum Bayar', 'DP', 'Lunas', 'Batal'] as const).map((key) => (
                 <div key={key}>
                   <label className="block text-[11px] font-medium text-[#556B5D] mb-1">
                     Label &ldquo;{key}&rdquo; di DB

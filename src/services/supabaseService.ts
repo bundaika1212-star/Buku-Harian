@@ -24,16 +24,36 @@ export const DEFAULT_COLUMNS: ColumnMapping = {
   customerName: 'nama',
   phone: 'no_kontak',
   orderTime: 'jam',
-  status: 'status',
+  status: 'status_bayar',
   address: 'alamat',
 };
 
 export const DEFAULT_STATUS_VALUES: StatusValueMapping = {
-  Baru: 'Baru',
-  Diproses: 'Diproses',
-  Selesai: 'Selesai',
+  'Belum Bayar': 'Belum Bayar',
+  DP: 'DP',
+  Lunas: 'Lunas',
   Batal: 'Batal',
 };
+
+function migrateStatusValues(
+  rawValues?: Record<string, string>
+): StatusValueMapping {
+  if (!rawValues) return { ...DEFAULT_STATUS_VALUES };
+  // If already using payment status keys, keep user's custom DB values
+  if (
+    'Belum Bayar' in rawValues ||
+    'Lunas' in rawValues ||
+    'DP' in rawValues
+  ) {
+    return {
+      'Belum Bayar': rawValues['Belum Bayar'] || DEFAULT_STATUS_VALUES['Belum Bayar'],
+      DP: rawValues.DP || DEFAULT_STATUS_VALUES.DP,
+      Lunas: rawValues.Lunas || DEFAULT_STATUS_VALUES.Lunas,
+      Batal: rawValues.Batal || DEFAULT_STATUS_VALUES.Batal,
+    };
+  }
+  return { ...DEFAULT_STATUS_VALUES };
+}
 
 export function getDefaultConfig(): SupabaseConnectionConfig {
   const envUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '';
@@ -42,14 +62,16 @@ export function getDefaultConfig(): SupabaseConnectionConfig {
   try {
     const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SupabaseConnectionConfig>;
+      const parsed = JSON.parse(raw) as Partial<SupabaseConnectionConfig> & {
+        statusValues?: Record<string, string>;
+      };
       return {
         url: parsed.url || envUrl,
         anonKey: parsed.anonKey || envKey,
         tableName: parsed.tableName || 'orders',
         dateColumnType: parsed.dateColumnType || 'date_string',
         columns: { ...DEFAULT_COLUMNS, ...(parsed.columns || {}) },
-        statusValues: { ...DEFAULT_STATUS_VALUES, ...(parsed.statusValues || {}) },
+        statusValues: migrateStatusValues(parsed.statusValues),
       };
     }
   } catch {
@@ -133,7 +155,7 @@ export function createSupabaseClientInstance(
 }
 
 /**
- * Normalizes any status value from existing WebApp Admin DB into canonical status.
+ * Normalizes any payment status value from existing WebApp Admin DB into canonical payment status.
  */
 export function normalizeStatus(
   rawValue: unknown,
@@ -142,23 +164,75 @@ export function normalizeStatus(
   const raw = String(rawValue ?? '').trim();
   const lower = raw.toLowerCase();
 
-  if (lower === statusValues.Baru.toLowerCase()) return 'Baru';
-  if (lower === statusValues.Diproses.toLowerCase()) return 'Diproses';
-  if (lower === statusValues.Selesai.toLowerCase()) return 'Selesai';
+  if (lower === statusValues['Belum Bayar'].toLowerCase()) return 'Belum Bayar';
+  if (lower === statusValues.DP.toLowerCase()) return 'DP';
+  if (lower === statusValues.Lunas.toLowerCase()) return 'Lunas';
   if (lower === statusValues.Batal.toLowerCase()) return 'Batal';
 
-  if (['baru', 'new', 'open', 'masuk', 'antri', 'menunggu'].includes(lower)) return 'Baru';
-  if (['proses', 'diproses', 'processing', 'in_progress', 'on_process', 'dikirim'].includes(lower)) {
-    return 'Diproses';
+  if (
+    [
+      'belum bayar',
+      'belum_bayar',
+      'belum lunas',
+      'belum_lunas',
+      'belum',
+      'unpaid',
+      'pending',
+      'menunggu pembayaran',
+      'menunggu',
+      'not_paid',
+      'baru',
+      'open',
+    ].includes(lower)
+  ) {
+    return 'Belum Bayar';
   }
-  if (['selesai', 'done', 'completed', 'complete', 'terkirim', 'lunas'].includes(lower)) {
-    return 'Selesai';
+  if (
+    [
+      'dp',
+      'uang muka',
+      'sebagian',
+      'partial',
+      'cicil',
+      'cicilan',
+      'verifikasi',
+      'diproses',
+      'proses',
+    ].includes(lower)
+  ) {
+    return 'DP';
   }
-  if (['batal', 'dibatalkan', 'cancel', 'canceled', 'cancelled'].includes(lower)) {
+  if (
+    [
+      'lunas',
+      'sudah bayar',
+      'sudah_bayar',
+      'dibayar',
+      'terbayar',
+      'paid',
+      'settled',
+      'selesai',
+      'done',
+      'completed',
+      'complete',
+      'success',
+      'cash',
+      'tunai',
+      'transfer',
+      'qris',
+    ].includes(lower)
+  ) {
+    return 'Lunas';
+  }
+  if (
+    ['batal', 'dibatalkan', 'cancel', 'canceled', 'cancelled', 'refund', 'gagal', 'void'].includes(
+      lower
+    )
+  ) {
     return 'Batal';
   }
 
-  return 'Baru';
+  return 'Belum Bayar';
 }
 
 function mapRowToOrder(
@@ -193,8 +267,7 @@ function mapRowToOrder(
 
 function mapInputToRow(
   input: OrderFormInput,
-  config: SupabaseConnectionConfig,
-  isInsert: boolean
+  config: SupabaseConnectionConfig
 ): Record<string, unknown> {
   const cols = config.columns;
   const payload: Record<string, unknown> = {};
@@ -216,10 +289,6 @@ function mapInputToRow(
 
   payload[cols.status] = config.statusValues[input.status] || input.status;
   payload[cols.address] = input.address.trim();
-
-  if (isInsert && cols.createdAt && cols.createdAt !== cols.orderDate) {
-    // Only set if column is mapped separately and not server-defaulted? Actually avoid overriding DB default created_at unless needed.
-  }
 
   return payload;
 }
@@ -283,7 +352,6 @@ export async function inspectSupabaseTables(
     headers.Authorization = `Bearer ${cleanKey}`;
   }
 
-  // 1. Try OpenAPI introspection first (works on standard legacy anon keys)
   try {
     const response = await fetch(`${cleanUrl}/rest/v1/`, { headers });
     if (response.ok) {
@@ -322,7 +390,6 @@ export async function inspectSupabaseTables(
     // Proceed to direct table probing fallback
   }
 
-  // 2. Fallback: probe tables directly using Supabase client (works with sb_publishable_* & restricted OpenAPI)
   const client = createSupabaseClientInstance(cleanUrl, cleanKey);
   if (!client) {
     throw new Error('Gagal membuat koneksi Supabase.');
@@ -346,7 +413,7 @@ export async function inspectSupabaseTables(
   let lastPermissionError: string | null = null;
 
   for (const candidate of candidates) {
-    const { data, error } = await client.from(candidate).select('*').limit(3);
+    const { data, error } = await client.from(candidate).select('*').limit(5);
     if (!error) {
       const rows = (data ?? []) as Record<string, unknown>[];
       const columns = rows.length > 0 ? inferColumnsFromRow(rows[0]) : [];
@@ -383,7 +450,7 @@ export async function fetchSampleRows(
   client: SupabaseClient,
   tableName: string
 ): Promise<Record<string, unknown>[]> {
-  const { data, error } = await client.from(tableName).select('*').limit(3);
+  const { data, error } = await client.from(tableName).select('*').limit(5);
   if (error) {
     throw new Error(`Tidak bisa membaca tabel "${tableName}": ${error.message}`);
   }
@@ -391,7 +458,7 @@ export async function fetchSampleRows(
 }
 
 /**
- * Heuristic column mapper based on inspected column names.
+ * Heuristic column mapper prioritizing payment status (status_bayar) over generic status.
  */
 export function autoDetectColumnMapping(
   columns: Array<{ name: string; format: string; type: string }>
@@ -433,7 +500,20 @@ export function autoDetectColumnMapping(
     ['jam', 'jam_order', 'order_time', 'waktu', 'time'],
     orderDate
   );
-  const status = findCol(['status', 'status_order', 'state'], 'status');
+  const status = findCol(
+    [
+      'status_bayar',
+      'status_pembayaran',
+      'payment_status',
+      'status_lunas',
+      'bayar',
+      'pembayaran',
+      'status',
+      'status_order',
+      'state',
+    ],
+    'status_bayar'
+  );
   const address = findCol(['alamat', 'address', 'alamat_pengiriman', 'lokasi'], 'alamat');
 
   const dateColMeta = columns.find((c) => c.name === orderDate);
@@ -458,6 +538,29 @@ export function autoDetectColumnMapping(
     },
     dateColumnType,
   };
+}
+
+/**
+ * Inspects sample rows to automatically detect actual DB payment status strings.
+ */
+export function autoDetectStatusValues(
+  rows: Record<string, unknown>[],
+  statusCol: string,
+  fallback: StatusValueMapping = DEFAULT_STATUS_VALUES
+): StatusValueMapping {
+  const result = { ...fallback };
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const val = row[statusCol];
+    if (val != null && String(val).trim()) {
+      seen.add(String(val).trim());
+    }
+  }
+  for (const raw of seen) {
+    const canonical = normalizeStatus(raw, fallback);
+    result[canonical] = raw;
+  }
+  return result;
 }
 
 export async function fetchOrdersByDate(
@@ -486,7 +589,6 @@ export async function fetchOrdersByDate(
     mapRowToOrder(row, config)
   );
 
-  // Secondary sort by orderTime then id for deterministic numbering
   return mapped.sort((a, b) => {
     const timeCmp = a.orderTime.localeCompare(b.orderTime);
     if (timeCmp !== 0) return timeCmp;
@@ -526,7 +628,7 @@ export async function insertOrderToSupabase(
   config: SupabaseConnectionConfig,
   input: OrderFormInput
 ): Promise<OrderRecord> {
-  const payload = mapInputToRow(input, config, true);
+  const payload = mapInputToRow(input, config);
   const { data, error } = await client
     .from(config.tableName)
     .insert([payload])
@@ -546,7 +648,7 @@ export async function updateOrderInSupabase(
   id: string | number,
   input: OrderFormInput
 ): Promise<OrderRecord> {
-  const payload = mapInputToRow(input, config, false);
+  const payload = mapInputToRow(input, config);
   const { data, error } = await client
     .from(config.tableName)
     .update(payload)

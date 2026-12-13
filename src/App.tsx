@@ -8,6 +8,7 @@ import {
   Database,
   Download,
   Loader2,
+  LogOut,
   Pencil,
   Plus,
   Printer,
@@ -38,6 +39,7 @@ import {
   loadSavedLogo,
   saveConnectionConfig,
   saveCustomLogo,
+  signOutSupabase,
   updateOrderInSupabase,
 } from './services/supabaseService';
 import { exportDailyOrdersToCsv } from './utils/exportUtils';
@@ -49,6 +51,7 @@ import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { RecapView } from './components/RecapView';
 import { SupabaseConfigView } from './components/SupabaseConfigModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { LoginPage } from './components/LoginPage';
 
 type AppTab = 'ledger' | 'recap' | 'settings';
 
@@ -75,6 +78,11 @@ export default function App() {
     }
     return null;
   });
+  const [authChecked, setAuthChecked] = useState<boolean>(() => {
+    const initial = getDefaultConfig();
+    return !(initial.url && initial.anonKey);
+  });
+  const [localModeActive, setLocalModeActive] = useState<boolean>(false);
 
   // Orders state: when Supabase is connected, sourced 100% from Supabase;
   // when not connected yet, kept in session memory (no permanent dummy data or localStorage shadow).
@@ -116,16 +124,23 @@ export default function App() {
   useEffect(() => {
     if (!supabaseClient) {
       setSession(null);
+      setAuthChecked(true);
       return;
     }
     let mounted = true;
     supabaseClient.auth.getSession().then(({ data }) => {
-      if (mounted) setSession(data.session);
+      if (mounted) {
+        setSession(data.session);
+        setAuthChecked(true);
+      }
     });
     const {
       data: { subscription },
     } = supabaseClient.auth.onAuthStateChange((_event, nextSession) => {
-      if (mounted) setSession(nextSession);
+      if (mounted) {
+        setSession(nextSession);
+        setAuthChecked(true);
+      }
     });
     return () => {
       mounted = false;
@@ -409,6 +424,63 @@ export default function App() {
     saveCustomLogo(null);
   };
 
+  const handleLoginSuccess = (
+    nextConfig: SupabaseConnectionConfig,
+    nextSession: Session | null
+  ) => {
+    try {
+      const client = createSupabaseClientInstance(nextConfig.url, nextConfig.anonKey);
+      saveConnectionConfig(nextConfig);
+      setConfig(nextConfig);
+      setSupabaseClient(client);
+      setSession(nextSession);
+      setAuthChecked(true);
+      setActiveTab('ledger');
+      showToast('success', 'Berhasil masuk ke Buku Order Harian Fresh Coconut.');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menghubungkan sesi.');
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      if (supabaseClient) {
+        await signOutSupabase(supabaseClient);
+      }
+      setSession(null);
+      setLocalModeActive(false);
+      setOrders([]);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal keluar dari akun.');
+    }
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#E6ECE7] text-[#14482C]">
+        <div className="flex items-center gap-2.5 text-sm font-medium">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          <span>Memeriksa sesi login...</span>
+        </div>
+      </div>
+    );
+  }
+
+  const requiresLogin = supabaseClient ? !session : !localModeActive;
+  if (requiresLogin) {
+    return (
+      <>
+        <LoginPage
+          config={config}
+          customLogoUrl={customLogoUrl}
+          onLoginSuccess={handleLoginSuccess}
+          onEnterLocalMode={() => setLocalModeActive(true)}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
   const pageNumber = getPageNumberForDate(selectedDate);
   const fullIndonesianDate = formatIndonesianDate(selectedDate).toUpperCase();
   const indonesianDay = formatIndonesianDay(selectedDate);
@@ -417,16 +489,16 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#E6ECE7] text-[#17231C]">
       {/* Top Bar Contract: 3 zones, clean single-row */}
       <header className="no-print sticky top-0 z-30 bg-[#FCFBF7]/95 backdrop-blur-md border-b border-[#C9D6CC]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-8">
           <button
             type="button"
             onClick={() => setActiveTab('ledger')}
-            className="font-display text-lg font-bold tracking-tight text-[#14482C] whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-base sm:text-lg font-bold tracking-tight text-[#14482C] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Fresh Coconut
           </button>
 
-          <nav className="flex items-center gap-4 sm:gap-7 text-xs sm:text-sm font-medium">
+          <nav className="flex items-center gap-3 sm:gap-7 text-xs sm:text-sm font-medium">
             <button
               type="button"
               onClick={() => setActiveTab('ledger')}
@@ -436,7 +508,8 @@ export default function App() {
                   : 'text-[#556B5D] border-transparent hover:text-[#17231C]'
               }`}
             >
-              Buku Harian
+              <span className="hidden sm:inline">Buku Harian</span>
+              <span className="sm:hidden">Buku</span>
             </button>
             <button
               type="button"
@@ -447,7 +520,8 @@ export default function App() {
                   : 'text-[#556B5D] border-transparent hover:text-[#17231C]'
               }`}
             >
-              Rekap Order
+              <span className="hidden sm:inline">Rekap Order</span>
+              <span className="sm:hidden">Rekap</span>
             </button>
             <button
               type="button"
@@ -458,11 +532,21 @@ export default function App() {
                   : 'text-[#556B5D] border-transparent hover:text-[#17231C]'
               }`}
             >
-              Koneksi Admin
+              <span className="hidden sm:inline">Koneksi Admin</span>
+              <span className="sm:hidden">Admin</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="py-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 border-transparent text-[#B91C1C] hover:text-[#991B1B] inline-flex items-center gap-1"
+              title="Keluar dari akun"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Logout</span>
             </button>
           </nav>
 
-          <div className="shrink-0">
+          <div className="hidden sm:block shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -470,11 +554,10 @@ export default function App() {
                 setFormError(null);
                 setFormOpen(true);
               }}
-              className="min-h-[38px] px-3.5 sm:px-4 py-1.5 rounded-xl bg-[#1B5E3A] hover:bg-[#14482C] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#1B5E3A] hover:bg-[#14482C] text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Tambah Order</span>
-              <span className="sm:hidden">Tambah</span>
+              <span>Tambah Order</span>
             </button>
           </div>
         </div>

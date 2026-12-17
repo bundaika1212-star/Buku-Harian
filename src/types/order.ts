@@ -19,6 +19,8 @@ export interface OrderRecord {
   rawStatus?: string;
   /** Multi-line delivery address */
   address: string;
+  /** Optional raw notes / packaging metadata */
+  notes?: string;
   /** Optional timestamp metadata */
   createdAt?: string;
 }
@@ -31,6 +33,7 @@ export interface OrderFormInput {
   orderTime: string;
   status: OrderStatus;
   address: string;
+  notes?: string;
 }
 
 export interface ColumnMapping {

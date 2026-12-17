@@ -41,6 +41,7 @@ import {
   saveCustomLogo,
   signOutSupabase,
   updateOrderInSupabase,
+  updateOrderStatusInSupabase,
 } from './services/supabaseService';
 import { exportDailyOrdersToCsv } from './utils/exportUtils';
 import { BrandLogo } from './components/BrandLogo';
@@ -338,20 +339,11 @@ export default function App() {
 
   const handleQuickStatusChange = async (order: OrderRecord, nextStatus: OrderStatus) => {
     if (order.status === nextStatus) return;
-    const payload: OrderFormInput = {
-      orderDate: order.orderDate,
-      cupCount: order.cupCount,
-      customerName: order.customerName,
-      phone: order.phone,
-      orderTime: order.orderTime,
-      status: nextStatus,
-      address: order.address,
-    };
 
     try {
       const displayLabel = config.statusValues[nextStatus] || nextStatus;
       if (supabaseClient) {
-        await updateOrderInSupabase(supabaseClient, config, order.id, payload);
+        await updateOrderStatusInSupabase(supabaseClient, config, order.id, nextStatus);
         await refreshDailyOrders();
         showToast('success', `Status bayar "${order.customerName}" diubah menjadi ${displayLabel}.`);
       } else {
@@ -968,7 +960,15 @@ export default function App() {
                                     #{index + 1}
                                   </span>
                                   <span aria-hidden="true">·</span>
-                                  <span>{order.orderTime} WIB</span>
+                                  <span>
+                                    {order.orderTime && order.orderTime !== '-'
+                                      ? /^\d{2}:\d{2}(?:\s*-\s*\d{2}:\d{2})?$/.test(
+                                          order.orderTime
+                                        )
+                                        ? `${order.orderTime} WIB`
+                                        : order.orderTime
+                                      : 'Jam -'}
+                                  </span>
                                 </div>
                                 <StatusLabel
                                   status={order.status}

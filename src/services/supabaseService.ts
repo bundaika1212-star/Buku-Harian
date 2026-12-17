@@ -10,8 +10,10 @@ import {
 } from '../types/order';
 import {
   extractJakartaDate,
+  extractOrderTimeDisplay,
   jakartaDateToUtcRange,
-  normalizeTime24,
+  mergeJamIntoNotes,
+  tryExtractTime24,
 } from '../utils/dateUtils';
 
 const CONFIG_STORAGE_KEY = 'fc_supabase_connection_config_v1';
@@ -235,6 +237,190 @@ export function normalizeStatus(
   return 'Belum Bayar';
 }
 
+const ORDER_TIME_KEYS = [
+  'jam',
+  'jam_order',
+  'jam_pengiriman',
+  'jam_kirim',
+  'jam_antar',
+  'jam_ambil',
+  'jam_pickup',
+  'jam_acara',
+  'waktu',
+  'waktu_order',
+  'waktu_kirim',
+  'waktu_pengiriman',
+  'waktu_antar',
+  'order_time',
+  'delivery_time',
+  'pickup_time',
+  'schedule_time',
+  'slot_jam',
+  'slot_waktu',
+  'jadwal',
+  'jadwal_kirim',
+  'jadwal_pengiriman',
+  'jadwal_antar',
+  'schedule',
+  'sesi',
+  'slot',
+  'estimasi',
+  'estimasi_jam',
+  'pukul',
+  'hour',
+  'time',
+];
+
+const ORDER_NOTES_KEYS = [
+  'catatan',
+  'notes',
+  'note',
+  'keterangan',
+  'ket',
+  'deskripsi',
+  'description',
+  'detail',
+  'details',
+  'items',
+  'order_items',
+  'info',
+  'tambahan',
+  'pesan',
+  'remarks',
+];
+
+function isRecordedAuditColumn(colName: string): boolean {
+  const lower = colName.toLowerCase();
+  return (
+    lower === 'created_at' ||
+    lower === 'updated_at' ||
+    lower === 'deleted_at' ||
+    lower.includes('created') ||
+    lower.includes('updated') ||
+    lower.includes('deleted')
+  );
+}
+
+function isNotesColumnName(colName: string): boolean {
+  const lower = colName.toLowerCase();
+  return (
+    lower === 'notes' ||
+    lower === 'note' ||
+    lower === 'catatan' ||
+    lower === 'keterangan' ||
+    lower === 'ket' ||
+    lower === 'deskripsi' ||
+    lower === 'description' ||
+    lower === 'detail' ||
+    lower === 'details' ||
+    lower === 'info' ||
+    lower === 'remarks'
+  );
+}
+
+function isPureDateValue(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  const s = String(value).trim();
+  return /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(s) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}$/.test(s);
+}
+
+export function resolveOrderTimeFromRow(
+  row: Record<string, unknown>,
+  cols: ColumnMapping
+): string {
+  // 1. Prefer explicitly mapped orderTime column when it's a genuine order-time column (not created_at or pure orderDate)
+  if (
+    cols.orderTime &&
+    cols.orderTime !== cols.orderDate &&
+    !isRecordedAuditColumn(cols.orderTime) &&
+    cols.orderTime in row
+  ) {
+    const rawVal = row[cols.orderTime];
+    const primary = extractOrderTimeDisplay(rawVal, { allowBareHour: true });
+    if (primary) return primary;
+
+    if (
+      !isNotesColumnName(cols.orderTime) &&
+      (typeof rawVal === 'string' || typeof rawVal === 'number') &&
+      !isPureDateValue(rawVal)
+    ) {
+      const trimmed = String(rawVal).trim();
+      if (trimmed && !/\[[^\]]+:[^\]]*\]/.test(trimmed)) {
+        return trimmed;
+      }
+    }
+  }
+
+  // 2. Check known Indonesian/English order-time columns present on the row
+  for (const key of ORDER_TIME_KEYS) {
+    if (key in row && key !== cols.orderDate && !isRecordedAuditColumn(key)) {
+      const candidate = extractOrderTimeDisplay(row[key], { allowBareHour: true });
+      if (candidate) return candidate;
+    }
+  }
+
+  // 3. Scan any column whose name indicates order time/schedule, excluding audit timestamps and orderDate
+  for (const key of Object.keys(row)) {
+    const lower = key.toLowerCase();
+    if (
+      key !== cols.orderDate &&
+      !isRecordedAuditColumn(key) &&
+      (lower.includes('jam') ||
+        lower.includes('waktu') ||
+        lower.includes('time') ||
+        lower.includes('jadwal') ||
+        lower.includes('schedule') ||
+        lower.includes('sesi') ||
+        lower.includes('slot') ||
+        lower.includes('pukul') ||
+        lower.includes('hour'))
+    ) {
+      const candidate = extractOrderTimeDisplay(row[key], { allowBareHour: true });
+      if (candidate) return candidate;
+    }
+  }
+
+  // 4. Check order notes/details/items JSON/text columns (without bare-hour matching so cup qty never collides)
+  for (const key of ORDER_NOTES_KEYS) {
+    if (key in row) {
+      const candidate = extractOrderTimeDisplay(row[key], { allowBareHour: false });
+      if (candidate) return candidate;
+    }
+  }
+  for (const key of Object.keys(row)) {
+    const lower = key.toLowerCase();
+    if (
+      !isRecordedAuditColumn(key) &&
+      key !== cols.orderDate &&
+      key !== cols.phone &&
+      key !== cols.address &&
+      key !== cols.customerName &&
+      key !== cols.cupCount &&
+      key !== cols.status &&
+      (lower.includes('catatan') ||
+        lower.includes('note') ||
+        lower.includes('keterangan') ||
+        lower.includes('detail') ||
+        lower.includes('item') ||
+        lower.includes('pesan') ||
+        lower.includes('info'))
+    ) {
+      const candidate = extractOrderTimeDisplay(row[key], { allowBareHour: false });
+      if (candidate) return candidate;
+    }
+  }
+
+  // 5. Only if orderDate itself carries a real non-midnight order timestamp (not created_at)
+  if (cols.orderDate && !isRecordedAuditColumn(cols.orderDate) && cols.orderDate in row) {
+    const fromDate = tryExtractTime24(row[cols.orderDate], {
+      ignoreUtcMidnightDate: true,
+    });
+    if (fromDate) return fromDate;
+  }
+
+  return '-';
+}
+
 function mapRowToOrder(
   row: Record<string, unknown>,
   config: SupabaseConnectionConfig
@@ -242,7 +428,6 @@ function mapRowToOrder(
   const cols = config.columns;
   const rawId = row[cols.id];
   const rawDate = row[cols.orderDate];
-  const rawTime = cols.orderTime ? row[cols.orderTime] : rawDate;
   const rawCup = row[cols.cupCount];
   const rawName = row[cols.customerName];
   const rawPhone = row[cols.phone];
@@ -250,6 +435,14 @@ function mapRowToOrder(
   const rawAddress = row[cols.address];
 
   const cupNum = Number(rawCup);
+  const rawNotes =
+    row.notes != null
+      ? String(row.notes)
+      : cols.orderTime && isNotesColumnName(cols.orderTime) && row[cols.orderTime] != null
+      ? String(row[cols.orderTime])
+      : row.catatan != null
+      ? String(row.catatan)
+      : undefined;
 
   return {
     id: (rawId as string | number) ?? '',
@@ -257,12 +450,27 @@ function mapRowToOrder(
     cupCount: Number.isFinite(cupNum) ? cupNum : 0,
     customerName: String(rawName ?? ''),
     phone: rawPhone != null ? String(rawPhone) : '',
-    orderTime: normalizeTime24(rawTime || rawDate),
+    orderTime: resolveOrderTimeFromRow(row, cols),
     status: normalizeStatus(rawStatus, config.statusValues),
     rawStatus: rawStatus != null ? String(rawStatus) : undefined,
     address: rawAddress != null ? String(rawAddress) : '',
-    createdAt: cols.createdAt && row[cols.createdAt] ? String(row[cols.createdAt]) : undefined,
+    notes: rawNotes,
+    createdAt:
+      (cols.createdAt && row[cols.createdAt]
+        ? String(row[cols.createdAt])
+        : row.created_at
+        ? String(row.created_at)
+        : undefined),
   };
+}
+
+function isTimestampColumnName(colName: string): boolean {
+  const lower = colName.toLowerCase();
+  return (
+    lower.endsWith('_at') ||
+    lower.includes('timestamp') ||
+    lower === 'waktu_input'
+  );
 }
 
 function mapInputToRow(
@@ -271,10 +479,10 @@ function mapInputToRow(
 ): Record<string, unknown> {
   const cols = config.columns;
   const payload: Record<string, unknown> = {};
+  const validTime = tryExtractTime24(input.orderTime) ?? '09:00';
 
   if (config.dateColumnType === 'timestamp') {
-    const timePart = /^\d{2}:\d{2}$/.test(input.orderTime) ? `${input.orderTime}:00` : '09:00:00';
-    payload[cols.orderDate] = new Date(`${input.orderDate}T${timePart}+07:00`).toISOString();
+    payload[cols.orderDate] = new Date(`${input.orderDate}T${validTime}:00+07:00`).toISOString();
   } else {
     payload[cols.orderDate] = input.orderDate;
   }
@@ -284,7 +492,13 @@ function mapInputToRow(
   payload[cols.phone] = input.phone.trim();
 
   if (cols.orderTime && cols.orderTime !== cols.orderDate) {
-    payload[cols.orderTime] = input.orderTime;
+    if (isNotesColumnName(cols.orderTime)) {
+      payload[cols.orderTime] = mergeJamIntoNotes(input.orderTime || validTime, input.notes);
+    } else if (isTimestampColumnName(cols.orderTime)) {
+      payload[cols.orderTime] = new Date(`${input.orderDate}T${validTime}:00+07:00`).toISOString();
+    } else {
+      payload[cols.orderTime] = input.orderTime.trim() || validTime;
+    }
   }
 
   payload[cols.status] = config.statusValues[input.status] || input.status;
@@ -293,10 +507,16 @@ function mapInputToRow(
   return payload;
 }
 
-function inferColumnsFromRow(
-  row: Record<string, unknown>
+function inferColumnsFromRows(
+  rows: Record<string, unknown>[]
 ): Array<{ name: string; format: string; type: string }> {
-  return Object.entries(row).map(([name, val]) => {
+  if (rows.length === 0) return [];
+  const keys = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
+  return keys.map((name) => {
+    const nonNullVals = rows
+      .map((r) => r[name])
+      .filter((v) => v !== null && v !== undefined);
+    const val = nonNullVals[0];
     if (typeof val === 'number') {
       return {
         name,
@@ -308,13 +528,16 @@ function inferColumnsFromRow(
       return { name, format: 'boolean', type: 'boolean' };
     }
     if (typeof val === 'string') {
-      if (/^\d{4}-\d{2}-\d{2}T/.test(val)) {
+      if (/^\d{4}-\d{2}-\d{2}[T ]/.test(val)) {
         return { name, format: 'timestamp with time zone', type: 'string' };
       }
       if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
         return { name, format: 'date', type: 'string' };
       }
       return { name, format: 'text', type: 'string' };
+    }
+    if (typeof val === 'object' && val !== undefined) {
+      return { name, format: 'jsonb', type: 'object' };
     }
     return { name, format: 'text', type: 'string' };
   });
@@ -416,7 +639,7 @@ export async function inspectSupabaseTables(
     const { data, error } = await client.from(candidate).select('*').limit(5);
     if (!error) {
       const rows = (data ?? []) as Record<string, unknown>[];
-      const columns = rows.length > 0 ? inferColumnsFromRow(rows[0]) : [];
+      const columns = rows.length > 0 ? inferColumnsFromRows(rows) : [];
       foundTables.push({
         tableName: candidate,
         columns,
@@ -461,7 +684,8 @@ export async function fetchSampleRows(
  * Heuristic column mapper prioritizing payment status (status_bayar) over generic status.
  */
 export function autoDetectColumnMapping(
-  columns: Array<{ name: string; format: string; type: string }>
+  columns: Array<{ name: string; format: string; type: string }>,
+  sampleRows: Record<string, unknown>[] = []
 ): {
   columns: ColumnMapping;
   dateColumnType: 'date_string' | 'timestamp';
@@ -496,10 +720,6 @@ export function autoDetectColumnMapping(
     ['no_kontak', 'nomor_kontak', 'kontak', 'no_hp', 'no_wa', 'whatsapp', 'phone', 'telepon', 'hp'],
     'no_kontak'
   );
-  const orderTime = findCol(
-    ['jam', 'jam_order', 'order_time', 'waktu', 'time'],
-    orderDate
-  );
   const status = findCol(
     [
       'status_bayar',
@@ -515,6 +735,51 @@ export function autoDetectColumnMapping(
     'status_bayar'
   );
   const address = findCol(['alamat', 'address', 'alamat_pengiriman', 'lokasi'], 'alamat');
+
+  const detectedTimeCol = (() => {
+    for (const cand of ORDER_TIME_KEYS) {
+      const exact = names.find((n) => n.toLowerCase() === cand.toLowerCase());
+      if (exact && !isRecordedAuditColumn(exact) && exact !== orderDate) return exact;
+    }
+    const partial = names.find((n) => {
+      const lower = n.toLowerCase();
+      return (
+        n !== orderDate &&
+        !isRecordedAuditColumn(n) &&
+        (lower.includes('jam') ||
+          lower.includes('waktu') ||
+          lower.includes('time') ||
+          lower.includes('jadwal') ||
+          lower.includes('schedule') ||
+          lower.includes('sesi') ||
+          lower.includes('slot') ||
+          lower.includes('pukul') ||
+          lower.includes('hour'))
+      );
+    });
+    if (partial) return partial;
+
+    // Inspect sample row values to spot any non-audit column (e.g. notes/catatan/detail) carrying [Jam: ...] or time
+    if (sampleRows.length > 0) {
+      const excluded = new Set([id, orderDate, cupCount, customerName, phone, status, address]);
+      for (const colName of names) {
+        if (excluded.has(colName) || isRecordedAuditColumn(colName)) continue;
+        const hasTime = sampleRows.some((row) =>
+          Boolean(extractOrderTimeDisplay(row[colName], { allowBareHour: false }))
+        );
+        if (hasTime) return colName;
+      }
+    }
+
+    // Fallback to notes/catatan/keterangan if table has no dedicated jam/waktu column
+    for (const notesCand of ['notes', 'catatan', 'keterangan', 'note']) {
+      const exactNotes = names.find((n) => n.toLowerCase() === notesCand);
+      if (exactNotes) return exactNotes;
+    }
+
+    return 'jam';
+  })();
+  const orderTime = detectedTimeCol;
 
   const dateColMeta = columns.find((c) => c.name === orderDate);
   const dateColumnType =
@@ -578,7 +843,7 @@ export async function fetchOrdersByDate(
     query = query.eq(columns.orderDate, dateStr);
   }
 
-  const orderCol = columns.orderTime || columns.id;
+  const orderCol = columns.id || columns.orderDate;
   const { data, error } = await query.order(orderCol, { ascending: true });
 
   if (error) {
@@ -590,6 +855,10 @@ export async function fetchOrdersByDate(
   );
 
   return mapped.sort((a, b) => {
+    const aMissing = !a.orderTime || a.orderTime === '-';
+    const bMissing = !b.orderTime || b.orderTime === '-';
+    if (aMissing && !bMissing) return 1;
+    if (!aMissing && bMissing) return -1;
     const timeCmp = a.orderTime.localeCompare(b.orderTime);
     if (timeCmp !== 0) return timeCmp;
     return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
@@ -623,17 +892,45 @@ export async function fetchOrdersByDateRange(
   );
 }
 
+function isMissingColumnError(message: string, colName: string): boolean {
+  const lower = message.toLowerCase();
+  const target = colName.toLowerCase();
+  return (
+    (lower.includes('could not find') && lower.includes(`'${target}'`)) ||
+    (lower.includes('column') && lower.includes(target) && lower.includes('does not exist'))
+  );
+}
+
 export async function insertOrderToSupabase(
   client: SupabaseClient,
   config: SupabaseConnectionConfig,
   input: OrderFormInput
 ): Promise<OrderRecord> {
   const payload = mapInputToRow(input, config);
-  const { data, error } = await client
+  let { data, error } = await client
     .from(config.tableName)
     .insert([payload])
     .select('*')
     .single();
+
+  // If mapped orderTime column (e.g. 'jam') doesn't exist in table, fallback to writing [Jam: ...] in 'notes'
+  if (
+    error &&
+    config.columns.orderTime &&
+    !isNotesColumnName(config.columns.orderTime) &&
+    isMissingColumnError(error.message, config.columns.orderTime)
+  ) {
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload[config.columns.orderTime];
+    fallbackPayload.notes = mergeJamIntoNotes(input.orderTime, input.notes);
+    const retry = await client
+      .from(config.tableName)
+      .insert([fallbackPayload])
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     throw new Error(`Gagal menyimpan order ke Supabase: ${error?.message || 'Tidak ada respons'}`);
@@ -649,15 +946,65 @@ export async function updateOrderInSupabase(
   input: OrderFormInput
 ): Promise<OrderRecord> {
   const payload = mapInputToRow(input, config);
-  const { data, error } = await client
+  let { data, error } = await client
     .from(config.tableName)
     .update(payload)
     .eq(config.columns.id, id)
     .select('*')
     .single();
 
+  // If mapped orderTime column (e.g. 'jam') doesn't exist in table, preserve existing notes & update [Jam: ...] in 'notes'
+  if (
+    error &&
+    config.columns.orderTime &&
+    !isNotesColumnName(config.columns.orderTime) &&
+    isMissingColumnError(error.message, config.columns.orderTime)
+  ) {
+    let baseNotes = input.notes;
+    if (baseNotes === undefined) {
+      const existing = await client
+        .from(config.tableName)
+        .select('notes')
+        .eq(config.columns.id, id)
+        .maybeSingle();
+      baseNotes = (existing.data as { notes?: string } | null)?.notes;
+    }
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload[config.columns.orderTime];
+    fallbackPayload.notes = mergeJamIntoNotes(input.orderTime, baseNotes);
+    const retry = await client
+      .from(config.tableName)
+      .update(fallbackPayload)
+      .eq(config.columns.id, id)
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error || !data) {
     throw new Error(`Gagal memperbarui order di Supabase: ${error?.message || 'Akses ditolak / data tidak ditemukan'}`);
+  }
+
+  return mapRowToOrder(data as Record<string, unknown>, config);
+}
+
+export async function updateOrderStatusInSupabase(
+  client: SupabaseClient,
+  config: SupabaseConnectionConfig,
+  id: string | number,
+  nextStatus: OrderStatus
+): Promise<OrderRecord> {
+  const statusVal = config.statusValues[nextStatus] || nextStatus;
+  const { data, error } = await client
+    .from(config.tableName)
+    .update({ [config.columns.status]: statusVal })
+    .eq(config.columns.id, id)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Gagal memperbarui status bayar di Supabase: ${error?.message || 'Akses ditolak / data tidak ditemukan'}`);
   }
 
   return mapRowToOrder(data as Record<string, unknown>, config);

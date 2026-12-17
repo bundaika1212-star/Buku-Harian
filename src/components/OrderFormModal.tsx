@@ -5,6 +5,8 @@ import {
   formatIndonesianDate,
   formatIndonesianDay,
   getCurrentTimeJakarta,
+  stripJamBracketFromNotes,
+  tryExtractTime24,
 } from '../utils/dateUtils';
 
 interface OrderFormModalProps {
@@ -30,26 +32,34 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [orderTime, setOrderTime] = useState('09:00');
+  const [initialPickerTime, setInitialPickerTime] = useState('09:00');
   const [status, setStatus] = useState<OrderStatus>('Belum Bayar');
   const [address, setAddress] = useState('');
+  const [notesRest, setNotesRest] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     if (editingOrder) {
+      const extracted = tryExtractTime24(editingOrder.orderTime) ?? getCurrentTimeJakarta();
       setCupCount(String(editingOrder.cupCount));
       setCustomerName(editingOrder.customerName);
       setPhone(editingOrder.phone);
-      setOrderTime(editingOrder.orderTime || '09:00');
+      setOrderTime(extracted);
+      setInitialPickerTime(extracted);
       setStatus(editingOrder.status);
       setAddress(editingOrder.address);
+      setNotesRest(stripJamBracketFromNotes(editingOrder.notes));
     } else {
+      const now = getCurrentTimeJakarta();
       setCupCount('1');
       setCustomerName('');
       setPhone('');
-      setOrderTime(getCurrentTimeJakarta());
+      setOrderTime(now);
+      setInitialPickerTime(now);
       setStatus('Belum Bayar');
       setAddress('');
+      setNotesRest('');
     }
     setLocalError(null);
   }, [isOpen, editingOrder]);
@@ -76,15 +86,24 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       return;
     }
 
+    // If editing an existing order with a range/label (e.g. "08:00 - 09:00" or "Sekarang")
+    // and the user did not change the time picker, preserve the original orderTime text.
+    const preserveOriginalTime =
+      editingOrder &&
+      editingOrder.orderTime &&
+      editingOrder.orderTime !== '-' &&
+      orderTime === initialPickerTime;
+
     setLocalError(null);
     await onSave({
       orderDate: editingOrder ? editingOrder.orderDate : activeDate,
       cupCount: parsedCups,
       customerName: customerName.trim(),
       phone: phone.trim(),
-      orderTime,
+      orderTime: preserveOriginalTime ? editingOrder.orderTime : orderTime,
       status,
       address: address.trim(),
+      notes: notesRest.trim() || undefined,
     });
   };
 
@@ -251,6 +270,23 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
               onChange={(e) => setAddress(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD6CE] bg-white text-sm text-[#17231C] focus:outline-none focus:ring-2 focus:ring-[#1B5E3A]/25 focus:border-[#1B5E3A] resize-y"
               placeholder="Alamat lengkap (boleh lebih dari satu baris)"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="orderNotes"
+              className="block text-xs font-semibold text-[#2E4235] mb-1.5"
+            >
+              Catatan / Packaging (Opsional)
+            </label>
+            <input
+              id="orderNotes"
+              type="text"
+              value={notesRest}
+              onChange={(e) => setNotesRest(e.target.value)}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#CBD6CE] bg-white text-sm text-[#17231C] focus:outline-none focus:ring-2 focus:ring-[#1B5E3A]/25 focus:border-[#1B5E3A]"
+              placeholder="Contoh: [Packaging: 48cup]"
             />
           </div>
 

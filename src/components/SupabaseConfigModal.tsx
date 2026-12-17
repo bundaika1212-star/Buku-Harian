@@ -22,6 +22,7 @@ import {
   fetchSampleRows,
   inspectSupabaseTables,
   isServiceRoleKey,
+  resolveOrderTimeFromRow,
   signInSupabase,
   signOutSupabase,
 } from '../services/supabaseService';
@@ -123,19 +124,31 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
         setSampleRows(rows);
 
         if (orderGuess.columns.length > 0) {
-          const detected = autoDetectColumnMapping(orderGuess.columns);
+          const detected = autoDetectColumnMapping(orderGuess.columns, rows);
+          const colNames = new Set(orderGuess.columns.map((c) => c.name));
           const detectedStatusValues =
             rows.length > 0
               ? autoDetectStatusValues(rows, detected.columns.status, draft.statusValues)
               : draft.statusValues;
 
-          setDraft((prev) => ({
-            ...prev,
-            tableName: orderGuess.tableName,
-            dateColumnType: detected.dateColumnType,
-            columns: detected.columns,
-            statusValues: detectedStatusValues,
-          }));
+          setDraft((prev) => {
+            const keepExistingOrderTime =
+              !colNames.has(detected.columns.orderTime) &&
+              prev.columns.orderTime &&
+              colNames.has(prev.columns.orderTime);
+            return {
+              ...prev,
+              tableName: orderGuess.tableName,
+              dateColumnType: detected.dateColumnType,
+              columns: {
+                ...detected.columns,
+                orderTime: keepExistingOrderTime
+                  ? prev.columns.orderTime
+                  : detected.columns.orderTime,
+              },
+              statusValues: detectedStatusValues,
+            };
+          });
 
           setStatusMessage({
             type: 'success',
@@ -164,26 +177,34 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
 
   const handleSelectTable = async (tableName: string) => {
     const found = inspectedTables.find((t) => t.tableName === tableName);
+    let rows = found?.sampleRows ?? [];
+    if (rows.length === 0) {
+      try {
+        const client = createSupabaseClientInstance(draft.url, draft.anonKey);
+        if (client) {
+          rows = await fetchSampleRows(client, tableName);
+        }
+      } catch {
+        rows = [];
+      }
+    }
+    setSampleRows(rows);
+
     if (found) {
-      const detected = autoDetectColumnMapping(found.columns);
+      const detected = autoDetectColumnMapping(found.columns, rows);
+      const detectedStatusValues =
+        rows.length > 0
+          ? autoDetectStatusValues(rows, detected.columns.status, draft.statusValues)
+          : draft.statusValues;
       setDraft((prev) => ({
         ...prev,
         tableName,
         dateColumnType: detected.dateColumnType,
         columns: detected.columns,
+        statusValues: detectedStatusValues,
       }));
     } else {
       setDraft((prev) => ({ ...prev, tableName }));
-    }
-
-    try {
-      const client = createSupabaseClientInstance(draft.url, draft.anonKey);
-      if (client) {
-        const rows = await fetchSampleRows(client, tableName);
-        setSampleRows(rows);
-      }
-    } catch {
-      setSampleRows([]);
     }
   };
 
@@ -458,9 +479,31 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
                 </p>
               )}
               {sampleRows.length > 0 && (
-                <p className="text-[11px] text-[#556B5D] pt-1">
-                  Terverifikasi: {sampleRows.length} sampel baris order berhasil dibaca dari tabel ini.
-                </p>
+                <div className="pt-2 border-t border-[#E2E9E3] space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold text-[#14482C]">
+                      Contoh Data Baris Pertama ({sampleRows.length} sampel terbaca):
+                    </p>
+                    <p className="text-[11px] font-mono text-[#1B5E3A] font-semibold">
+                      Jam Order terbaca:{' '}
+                      {resolveOrderTimeFromRow(sampleRows[0], draft.columns)}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] font-mono text-[#35483C] bg-[#F6F9F6] p-2.5 rounded-lg">
+                    {Object.entries(sampleRows[0]).map(([k, v]) => (
+                      <div key={k} className="truncate">
+                        <span className="text-[#1B5E3A] font-semibold">{k}:</span>{' '}
+                        <span>
+                          {v === null
+                            ? 'null'
+                            : typeof v === 'object'
+                            ? JSON.stringify(v)
+                            : String(v)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           )}

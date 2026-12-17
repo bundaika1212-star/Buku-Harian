@@ -865,14 +865,14 @@ export default function App() {
                           <table className="w-full text-left border-collapse">
                             <thead>
                               <tr className="border-b-2 border-[#1B5E3A]/25 bg-[#F6F9F6] text-xs font-semibold text-[#2E4235]">
-                                <th className="py-3 px-4 w-14 text-center">No.</th>
-                                <th className="py-3 px-3 w-20 text-right">Cup</th>
+                                <th className="py-3 px-3 w-12 text-center">No.</th>
+                                <th className="py-3 px-3 w-16 text-right">Cup</th>
                                 <th className="py-3 px-4 min-w-[140px]">Nama</th>
-                                <th className="py-3 px-4 min-w-[130px]">Nomor Kontak</th>
-                                <th className="py-3 px-3 w-20 text-center">Jam</th>
-                                <th className="py-3 px-4 w-36">Status Bayar</th>
-                                <th className="py-3 px-4 min-w-[220px]">Alamat</th>
-                                <th className="no-print py-3 px-4 w-28 text-right">Aksi</th>
+                                <th className="py-3 px-4 min-w-[135px] whitespace-nowrap">Nomor Kontak</th>
+                                <th className="py-3 px-4 min-w-[125px] text-center whitespace-nowrap">Jam</th>
+                                <th className="py-3 px-4 w-36 whitespace-nowrap">Status Bayar</th>
+                                <th className="py-3 px-4 min-w-[200px]">Alamat</th>
+                                <th className="no-print py-3 px-4 w-24 text-right whitespace-nowrap">Aksi</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#E2E9E3] text-sm">
@@ -881,7 +881,7 @@ export default function App() {
                                   key={String(order.id)}
                                   className="hover:bg-[#EDF5EF]/70 transition-colors align-top"
                                 >
-                                  <td className="py-3 px-4 text-center font-mono tabular-nums text-xs font-semibold text-[#556B5D]">
+                                  <td className="py-3 px-3 text-center font-mono tabular-nums text-xs font-semibold text-[#556B5D]">
                                     {index + 1}
                                   </td>
                                   <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-[#14482C]">
@@ -890,10 +890,10 @@ export default function App() {
                                   <td className="py-3 px-4 font-semibold text-[#17231C]">
                                     {order.customerName}
                                   </td>
-                                  <td className="py-3 px-4 font-mono tabular-nums text-xs text-[#2E4235]">
+                                  <td className="py-3 px-4 font-mono tabular-nums text-xs text-[#2E4235] whitespace-nowrap">
                                     {order.phone}
                                   </td>
-                                  <td className="py-3 px-3 text-center font-mono tabular-nums text-xs text-[#425B4B]">
+                                  <td className="py-3 px-4 text-center font-mono tabular-nums text-xs text-[#425B4B] whitespace-nowrap">
                                     {order.orderTime}
                                   </td>
                                   <td className="py-3 px-4">

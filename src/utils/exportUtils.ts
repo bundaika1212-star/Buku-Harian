@@ -21,6 +21,7 @@ export function exportDailyOrdersToCsv(dateStr: string, orders: OrderRecord[]): 
     'Nomor Kontak',
     'Jam',
     'Status Bayar',
+    'Nominal (Rp)',
     'Alamat',
     'ID Referensi',
   ];
@@ -33,12 +34,25 @@ export function exportDailyOrdersToCsv(dateStr: string, orders: OrderRecord[]): 
     `="${order.phone.replace(/"/g, '')}"`,
     order.orderTime,
     order.rawStatus || order.status,
+    Number(order.amount) || 0,
     order.address.replace(/\r?\n/g, ' | '),
     order.id,
   ]);
 
   const totalCups = orders.reduce((acc, o) => acc + (Number(o.cupCount) || 0), 0);
-  const summaryRow = ['', '', totalCups, `Total Order: ${orders.length}`, '', '', '', '', ''];
+  const totalAmount = orders.reduce((acc, o) => acc + (Number(o.amount) || 0), 0);
+  const summaryRow = [
+    '',
+    '',
+    totalCups,
+    `Total Order: ${orders.length}`,
+    '',
+    '',
+    '',
+    totalAmount,
+    '',
+    '',
+  ];
 
   const titleLines = [
     `FRESH COCONUT - BUKU LAPORAN ORDER HARIAN`,
@@ -73,9 +87,9 @@ export function exportRecapToCsv(recaps: DailyRecapItem[], startDate: string, en
     'Hari',
     'Total Pesanan',
     'Total Cup',
-    'Belum Bayar',
+    'Belum Bayar (Rp)',
     'DP',
-    'Lunas',
+    'Lunas (Rp)',
     'Batal',
   ];
 
@@ -84,17 +98,29 @@ export function exportRecapToCsv(recaps: DailyRecapItem[], startDate: string, en
     formatIndonesianDay(r.date),
     r.totalOrders,
     r.totalCups,
-    r.belumBayarCount,
+    r.belumBayarAmount,
     r.dpCount,
-    r.lunasCount,
+    r.lunasAmount,
     r.batalCount,
   ]);
+
+  const totalRow = [
+    'TOTAL',
+    '',
+    recaps.reduce((s, r) => s + r.totalOrders, 0),
+    recaps.reduce((s, r) => s + r.totalCups, 0),
+    recaps.reduce((s, r) => s + r.belumBayarAmount, 0),
+    recaps.reduce((s, r) => s + r.dpCount, 0),
+    recaps.reduce((s, r) => s + r.lunasAmount, 0),
+    recaps.reduce((s, r) => s + r.batalCount, 0),
+  ];
 
   const csvBody = [
     `FRESH COCONUT - REKAP ORDER (${startDate} s/d ${endDate})`,
     '',
     headers.map(escapeCsvCell).join(','),
     ...rows.map((r) => r.map(escapeCsvCell).join(',')),
+    totalRow.map(escapeCsvCell).join(','),
   ].join('\r\n');
 
   const blob = new Blob(['\uFEFF' + csvBody], { type: 'text/csv;charset=utf-8;' });

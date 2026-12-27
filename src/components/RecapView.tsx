@@ -10,6 +10,7 @@ import {
 } from '../utils/dateUtils';
 import { fetchOrdersByDateRange } from '../services/supabaseService';
 import { exportRecapToCsv } from '../utils/exportUtils';
+import { formatRupiah } from '../utils/currencyUtils';
 
 interface RecapViewProps {
   supabaseClient: SupabaseClient | null;
@@ -59,21 +60,38 @@ export const RecapView: React.FC<RecapViewProps> = ({
   const dailyRecaps = useMemo<DailyRecapItem[]>(() => {
     const map = new Map<string, DailyRecapItem>();
     for (const o of orders) {
+      const amt = Number(o.amount) || 0;
       const existing = map.get(o.orderDate) ?? {
         date: o.orderDate,
         totalOrders: 0,
         totalCups: 0,
         belumBayarCount: 0,
+        belumBayarAmount: 0,
         dpCount: 0,
+        dpAmount: 0,
         lunasCount: 0,
+        lunasAmount: 0,
         batalCount: 0,
+        batalAmount: 0,
       };
       existing.totalOrders += 1;
       existing.totalCups += Number(o.cupCount) || 0;
-      if (o.status === 'Belum Bayar') existing.belumBayarCount += 1;
-      if (o.status === 'DP') existing.dpCount += 1;
-      if (o.status === 'Lunas') existing.lunasCount += 1;
-      if (o.status === 'Batal') existing.batalCount += 1;
+      if (o.status === 'Belum Bayar') {
+        existing.belumBayarCount += 1;
+        existing.belumBayarAmount += amt;
+      }
+      if (o.status === 'DP') {
+        existing.dpCount += 1;
+        existing.dpAmount += amt;
+      }
+      if (o.status === 'Lunas') {
+        existing.lunasCount += 1;
+        existing.lunasAmount += amt;
+      }
+      if (o.status === 'Batal') {
+        existing.batalCount += 1;
+        existing.batalAmount += amt;
+      }
       map.set(o.orderDate, existing);
     }
     return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
@@ -85,11 +103,26 @@ export const RecapView: React.FC<RecapViewProps> = ({
         orders: acc.orders + r.totalOrders,
         cups: acc.cups + r.totalCups,
         belumBayar: acc.belumBayar + r.belumBayarCount,
+        belumBayarAmount: acc.belumBayarAmount + r.belumBayarAmount,
         dp: acc.dp + r.dpCount,
+        dpAmount: acc.dpAmount + r.dpAmount,
         lunas: acc.lunas + r.lunasCount,
+        lunasAmount: acc.lunasAmount + r.lunasAmount,
         batal: acc.batal + r.batalCount,
+        batalAmount: acc.batalAmount + r.batalAmount,
       }),
-      { orders: 0, cups: 0, belumBayar: 0, dp: 0, lunas: 0, batal: 0 }
+      {
+        orders: 0,
+        cups: 0,
+        belumBayar: 0,
+        belumBayarAmount: 0,
+        dp: 0,
+        dpAmount: 0,
+        lunas: 0,
+        lunasAmount: 0,
+        batal: 0,
+        batalAmount: 0,
+      }
     );
   }, [dailyRecaps]);
 
@@ -175,15 +208,21 @@ export const RecapView: React.FC<RecapViewProps> = ({
           </p>
         </div>
         <div className="p-4 sm:px-6">
-          <p className="text-xs font-medium text-[#556B5D]">Sudah Lunas</p>
-          <p className="font-mono text-2xl font-semibold text-[#15803D] tabular-nums mt-1">
-            {totals.lunas}
+          <p className="text-xs font-medium text-[#556B5D]">Sudah Bayar / Lunas</p>
+          <p className="font-mono text-lg sm:text-xl font-semibold text-[#15803D] tabular-nums mt-1 whitespace-nowrap">
+            {formatRupiah(totals.lunasAmount)}
+          </p>
+          <p className="text-[11px] text-[#617368] mt-0.5 tabular-nums">
+            {totals.lunas} pesanan
           </p>
         </div>
         <div className="p-4 sm:px-6">
-          <p className="text-xs font-medium text-[#556B5D]">Belum Lunas (Belum Bayar / DP)</p>
-          <p className="font-mono text-2xl font-semibold text-[#B45309] tabular-nums mt-1">
-            {totals.belumBayar + totals.dp}
+          <p className="text-xs font-medium text-[#556B5D]">Belum Bayar / DP</p>
+          <p className="font-mono text-lg sm:text-xl font-semibold text-[#B45309] tabular-nums mt-1 whitespace-nowrap">
+            {formatRupiah(totals.belumBayarAmount + totals.dpAmount)}
+          </p>
+          <p className="text-[11px] text-[#617368] mt-0.5 tabular-nums">
+            {totals.belumBayar + totals.dp} pesanan
           </p>
         </div>
       </div>
@@ -210,17 +249,17 @@ export const RecapView: React.FC<RecapViewProps> = ({
             </p>
           </div>
         ) : (
-          <table className="w-full text-left border-collapse min-w-[680px]">
+          <table className="w-full text-left border-collapse min-w-[780px]">
             <thead>
               <tr className="border-b-2 border-[#1B5E3A]/25 text-xs font-semibold text-[#425B4B]">
-                <th className="py-3 px-3">Tanggal</th>
-                <th className="py-3 px-3">Hari</th>
-                <th className="py-3 px-3 text-right">Total Pesanan</th>
-                <th className="py-3 px-3 text-right">Total Cup</th>
-                <th className="py-3 px-3 text-right">Belum Bayar</th>
-                <th className="py-3 px-3 text-right">DP</th>
-                <th className="py-3 px-3 text-right">Lunas</th>
-                <th className="py-3 px-3 text-right">Batal</th>
+                <th className="py-3 px-3 whitespace-nowrap">Tanggal</th>
+                <th className="py-3 px-3 whitespace-nowrap">Hari</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Total Pesanan</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Total Cup</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Belum Bayar (Rp)</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">DP</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Lunas (Rp)</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Batal</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E9E3] text-sm">
@@ -230,24 +269,36 @@ export const RecapView: React.FC<RecapViewProps> = ({
                   onClick={() => onOpenDatePage(row.date)}
                   className="hover:bg-[#EDF5EF] transition-colors cursor-pointer"
                 >
-                  <td className="py-3 px-3 font-medium text-[#14482C]">
+                  <td className="py-3 px-3 font-medium text-[#14482C] whitespace-nowrap">
                     {formatIndonesianDate(row.date)}
                   </td>
-                  <td className="py-3 px-3 text-[#425B4B]">{formatIndonesianDay(row.date)}</td>
+                  <td className="py-3 px-3 text-[#425B4B] whitespace-nowrap">
+                    {formatIndonesianDay(row.date)}
+                  </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums font-medium">
                     {row.totalOrders}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-[#14482C]">
                     {row.totalCups}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#B45309]">
-                    {row.belumBayarCount}
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#B45309] whitespace-nowrap">
+                    <div className="font-semibold">{formatRupiah(row.belumBayarAmount)}</div>
+                    {row.belumBayarCount > 0 && (
+                      <div className="text-[11px] font-sans font-normal text-[#8B6A3A]">
+                        {row.belumBayarCount} pesanan
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums text-[#0369A1]">
                     {row.dpCount}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#15803D]">
-                    {row.lunasCount}
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#15803D] whitespace-nowrap">
+                    <div className="font-semibold">{formatRupiah(row.lunasAmount)}</div>
+                    {row.lunasCount > 0 && (
+                      <div className="text-[11px] font-sans font-normal text-[#4F7B5E]">
+                        {row.lunasCount} pesanan
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums text-[#B91C1C]">
                     {row.batalCount}
@@ -255,6 +306,31 @@ export const RecapView: React.FC<RecapViewProps> = ({
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-[#1B5E3A]/25 bg-[#F3F7F4] text-sm font-semibold">
+                <td colSpan={2} className="py-3 px-3 text-[#14482C]">
+                  Total Periode
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#17231C]">
+                  {totals.orders}
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#14482C]">
+                  {totals.cups}
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#B45309] whitespace-nowrap">
+                  {formatRupiah(totals.belumBayarAmount)}
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#0369A1]">
+                  {totals.dp}
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#15803D] whitespace-nowrap">
+                  {formatRupiah(totals.lunasAmount)}
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#B91C1C]">
+                  {totals.batal}
+                </td>
+              </tr>
+            </tfoot>
           </table>
         )}
       </div>

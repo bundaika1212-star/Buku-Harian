@@ -22,10 +22,12 @@ import {
   fetchSampleRows,
   inspectSupabaseTables,
   isServiceRoleKey,
+  resolveOrderAmountFromRow,
   resolveOrderTimeFromRow,
   signInSupabase,
   signOutSupabase,
 } from '../services/supabaseService';
+import { formatRupiah } from '../utils/currencyUtils';
 
 interface SupabaseConfigModalProps {
   currentConfig: SupabaseConnectionConfig;
@@ -136,6 +138,10 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
               !colNames.has(detected.columns.orderTime) &&
               prev.columns.orderTime &&
               colNames.has(prev.columns.orderTime);
+            const keepExistingAmount =
+              (!detected.columns.amount || !colNames.has(detected.columns.amount)) &&
+              prev.columns.amount &&
+              colNames.has(prev.columns.amount);
             return {
               ...prev,
               tableName: orderGuess.tableName,
@@ -145,6 +151,9 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
                 orderTime: keepExistingOrderTime
                   ? prev.columns.orderTime
                   : detected.columns.orderTime,
+                amount: keepExistingAmount
+                  ? prev.columns.amount
+                  : detected.columns.amount,
               },
               statusValues: detectedStatusValues,
             };
@@ -313,8 +322,11 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
         >
           {!columnOptions.includes(draft.columns[fieldKey] || '') && (
             <option value={draft.columns[fieldKey] || ''}>
-              {draft.columns[fieldKey] || '-- Pilih kolom --'}
+              {draft.columns[fieldKey] || (fieldKey === 'amount' ? '-- Deteksi otomatis --' : '-- Pilih kolom --')}
             </option>
+          )}
+          {fieldKey === 'amount' && (
+            <option value="">-- Deteksi otomatis --</option>
           )}
           {columnOptions.map((col) => (
             <option key={col} value={col}>
@@ -484,10 +496,25 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
                     <p className="text-[11px] font-semibold text-[#14482C]">
                       Contoh Data Baris Pertama ({sampleRows.length} sampel terbaca):
                     </p>
-                    <p className="text-[11px] font-mono text-[#1B5E3A] font-semibold">
-                      Jam Order terbaca:{' '}
-                      {resolveOrderTimeFromRow(sampleRows[0], draft.columns)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[#1B5E3A] font-semibold">
+                      <span>
+                        Jam Order terbaca:{' '}
+                        {resolveOrderTimeFromRow(sampleRows[0], draft.columns)}
+                      </span>
+                      <span aria-hidden="true" className="text-[#9AA89F]">
+                        ·
+                      </span>
+                      <span>
+                        Nominal terbaca:{' '}
+                        {formatRupiah(
+                          resolveOrderAmountFromRow(
+                            sampleRows[0],
+                            draft.columns,
+                            Number(sampleRows[0][draft.columns.cupCount]) || 0
+                          )
+                        )}
+                      </span>
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] font-mono text-[#35483C] bg-[#F6F9F6] p-2.5 rounded-lg">
                     {Object.entries(sampleRows[0]).map(([k, v]) => (
@@ -559,6 +586,7 @@ export const SupabaseConfigView: React.FC<SupabaseConfigModalProps> = ({
               {renderColumnInput('Kolom Jam Order', 'orderTime', 'jam')}
               {renderColumnInput('Kolom Status Bayar', 'status', 'status_bayar')}
               {renderColumnInput('Kolom Alamat', 'address', 'alamat')}
+              {renderColumnInput('Kolom Nominal (Rp)', 'amount', 'total_harga (opsional)')}
             </div>
           </div>
 

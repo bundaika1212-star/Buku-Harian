@@ -44,6 +44,7 @@ import {
   updateOrderStatusInSupabase,
 } from './services/supabaseService';
 import { exportDailyOrdersToCsv } from './utils/exportUtils';
+import { formatRupiah } from './utils/currencyUtils';
 import { BrandLogo } from './components/BrandLogo';
 import { StatusLabel } from './components/StatusBadge';
 import { CalendarPopover } from './components/CalendarPopover';
@@ -269,13 +270,27 @@ export default function App() {
   const dailySummary = useMemo(() => {
     return orders.reduce(
       (acc, o) => {
+        const amt = Number(o.amount) || 0;
         acc.totalOrders += 1;
         acc.totalCups += Number(o.cupCount) || 0;
-        if (o.status === 'Belum Bayar' || o.status === 'DP') acc.belumBayar += 1;
-        if (o.status === 'Lunas') acc.lunas += 1;
+        if (o.status === 'Belum Bayar' || o.status === 'DP') {
+          acc.belumBayar += 1;
+          acc.belumBayarAmount += amt;
+        }
+        if (o.status === 'Lunas') {
+          acc.lunas += 1;
+          acc.lunasAmount += amt;
+        }
         return acc;
       },
-      { totalOrders: 0, totalCups: 0, belumBayar: 0, lunas: 0 }
+      {
+        totalOrders: 0,
+        totalCups: 0,
+        belumBayar: 0,
+        belumBayarAmount: 0,
+        lunas: 0,
+        lunasAmount: 0,
+      }
     );
   }, [orders]);
 
@@ -722,14 +737,20 @@ export default function App() {
                     </div>
                     <div className="px-5 py-3.5 sm:px-8 sm:py-4">
                       <p className="text-xs font-medium text-[#556B5D]">Belum Lunas / DP</p>
-                      <p className="font-mono text-xl sm:text-2xl font-semibold text-[#B45309] tabular-nums mt-0.5">
-                        {dailySummary.belumBayar}
+                      <p className="font-mono text-lg sm:text-xl font-semibold text-[#B45309] tabular-nums mt-0.5 whitespace-nowrap">
+                        {formatRupiah(dailySummary.belumBayarAmount)}
+                      </p>
+                      <p className="text-[11px] text-[#617368] mt-0.5 tabular-nums">
+                        {dailySummary.belumBayar} pesanan
                       </p>
                     </div>
                     <div className="px-5 py-3.5 sm:px-8 sm:py-4">
                       <p className="text-xs font-medium text-[#556B5D]">Sudah Lunas</p>
-                      <p className="font-mono text-xl sm:text-2xl font-semibold text-[#15803D] tabular-nums mt-0.5">
-                        {dailySummary.lunas}
+                      <p className="font-mono text-lg sm:text-xl font-semibold text-[#15803D] tabular-nums mt-0.5 whitespace-nowrap">
+                        {formatRupiah(dailySummary.lunasAmount)}
+                      </p>
+                      <p className="text-[11px] text-[#617368] mt-0.5 tabular-nums">
+                        {dailySummary.lunas} pesanan
                       </p>
                     </div>
                   </div>

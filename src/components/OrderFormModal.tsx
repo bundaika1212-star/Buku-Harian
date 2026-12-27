@@ -34,6 +34,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const [orderTime, setOrderTime] = useState('09:00');
   const [initialPickerTime, setInitialPickerTime] = useState('09:00');
   const [status, setStatus] = useState<OrderStatus>('Belum Bayar');
+  const [amount, setAmount] = useState<string>('');
   const [address, setAddress] = useState('');
   const [notesRest, setNotesRest] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -48,6 +49,11 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       setOrderTime(extracted);
       setInitialPickerTime(extracted);
       setStatus(editingOrder.status);
+      setAmount(
+        editingOrder.amount && editingOrder.amount > 0
+          ? String(Math.round(editingOrder.amount))
+          : ''
+      );
       setAddress(editingOrder.address);
       setNotesRest(stripJamBracketFromNotes(editingOrder.notes));
     } else {
@@ -58,6 +64,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       setOrderTime(now);
       setInitialPickerTime(now);
       setStatus('Belum Bayar');
+      setAmount('');
       setAddress('');
       setNotesRest('');
     }
@@ -94,6 +101,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       editingOrder.orderTime !== '-' &&
       orderTime === initialPickerTime;
 
+    const parsedAmount = amount.trim() ? Number(amount.trim()) : undefined;
+
     setLocalError(null);
     await onSave({
       orderDate: editingOrder ? editingOrder.orderDate : activeDate,
@@ -102,6 +111,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       phone: phone.trim(),
       orderTime: preserveOriginalTime ? editingOrder.orderTime : orderTime,
       status,
+      amount:
+        parsedAmount !== undefined && Number.isFinite(parsedAmount) && parsedAmount >= 0
+          ? Math.round(parsedAmount)
+          : undefined,
       address: address.trim(),
       notes: notesRest.trim() || undefined,
     });
@@ -236,24 +249,46 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="orderStatus"
-              className="block text-xs font-semibold text-[#2E4235] mb-1.5"
-            >
-              Status Bayar
-            </label>
-            <select
-              id="orderStatus"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as OrderStatus)}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#CBD6CE] bg-white text-sm font-medium text-[#17231C] focus:outline-none focus:ring-2 focus:ring-[#1B5E3A]/25 focus:border-[#1B5E3A]"
-            >
-              <option value="Belum Bayar">Belum Bayar</option>
-              <option value="DP">DP</option>
-              <option value="Lunas">Lunas</option>
-              <option value="Batal">Batal</option>
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="orderStatus"
+                className="block text-xs font-semibold text-[#2E4235] mb-1.5"
+              >
+                Status Bayar
+              </label>
+              <select
+                id="orderStatus"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as OrderStatus)}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#CBD6CE] bg-white text-sm font-medium text-[#17231C] focus:outline-none focus:ring-2 focus:ring-[#1B5E3A]/25 focus:border-[#1B5E3A]"
+              >
+                <option value="Belum Bayar">Belum Bayar</option>
+                <option value="DP">DP</option>
+                <option value="Lunas">Lunas</option>
+                <option value="Batal">Batal</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="orderAmount"
+                className="block text-xs font-semibold text-[#2E4235] mb-1.5"
+              >
+                Nominal Order (Rp)
+              </label>
+              <input
+                id="orderAmount"
+                type="number"
+                min={0}
+                step={1000}
+                inputMode="numeric"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#CBD6CE] bg-white text-sm font-mono tabular-nums text-[#17231C] focus:outline-none focus:ring-2 focus:ring-[#1B5E3A]/25 focus:border-[#1B5E3A]"
+                placeholder="Contoh: 150000"
+              />
+            </div>
           </div>
 
           <div>

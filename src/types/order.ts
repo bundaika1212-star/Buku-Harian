@@ -19,6 +19,8 @@ export interface OrderRecord {
   rawStatus?: string;
   /** Multi-line delivery address */
   address: string;
+  /** Optional order total amount in Rupiah */
+  amount?: number;
   /** Optional raw notes / packaging metadata */
   notes?: string;
   /** Optional timestamp metadata */
@@ -33,6 +35,7 @@ export interface OrderFormInput {
   orderTime: string;
   status: OrderStatus;
   address: string;
+  amount?: number;
   notes?: string;
 }
 
@@ -45,6 +48,7 @@ export interface ColumnMapping {
   orderTime: string;
   status: string;
   address: string;
+  amount?: string;
   createdAt?: string;
 }
 
@@ -79,7 +83,11 @@ export interface DailyRecapItem {
   totalOrders: number;
   totalCups: number;
   belumBayarCount: number;
+  belumBayarAmount: number;
   dpCount: number;
+  dpAmount: number;
   lunasCount: number;
+  lunasAmount: number;
   batalCount: number;
+  batalAmount: number;
 }

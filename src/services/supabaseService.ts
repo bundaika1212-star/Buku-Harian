@@ -15,6 +15,7 @@ import {
   mergeJamIntoNotes,
   tryExtractTime24,
 } from '../utils/dateUtils';
+import { parseRupiahAmount } from '../utils/currencyUtils';
 
 const CONFIG_STORAGE_KEY = 'fc_supabase_connection_config_v1';
 const LOGO_STORAGE_KEY = 'fc_custom_brand_logo_v1';
@@ -28,6 +29,7 @@ export const DEFAULT_COLUMNS: ColumnMapping = {
   orderTime: 'jam',
   status: 'status_bayar',
   address: 'alamat',
+  amount: '',
 };
 
 export const DEFAULT_STATUS_VALUES: StatusValueMapping = {
@@ -421,6 +423,173 @@ export function resolveOrderTimeFromRow(
   return '-';
 }
 
+const ORDER_TOTAL_KEYS = [
+  'total_harga',
+  'total_bayar',
+  'total_pembayaran',
+  'total_amount',
+  'total_price',
+  'total_tagihan',
+  'grand_total',
+  'harga_total',
+  'total_rupiah',
+  'subtotal',
+  'sub_total',
+  'total',
+  'nominal',
+  'nominal_bayar',
+  'jumlah_bayar',
+  'jumlah_harga',
+  'tagihan',
+  'nilai_order',
+  'biaya_total',
+  'total_cost',
+  'amount',
+];
+
+const ORDER_UNIT_PRICE_KEYS = [
+  'harga_satuan',
+  'harga_cup',
+  'harga_per_cup',
+  'unit_price',
+  'price_per_cup',
+  'harga_unit',
+  'harga',
+  'price',
+];
+
+const STRICT_UNIT_PRICE_KEYS = new Set([
+  'harga_satuan',
+  'harga_cup',
+  'harga_per_cup',
+  'unit_price',
+  'price_per_cup',
+  'harga_unit',
+]);
+
+function isExcludedAmountColumn(colName: string, cols: ColumnMapping): boolean {
+  if (
+    colName === cols.id ||
+    colName === cols.orderDate ||
+    colName === cols.cupCount ||
+    colName === cols.customerName ||
+    colName === cols.phone ||
+    colName === cols.orderTime ||
+    colName === cols.status ||
+    colName === cols.address
+  ) {
+    return true;
+  }
+  const lower = colName.toLowerCase();
+  if (isRecordedAuditColumn(colName)) return true;
+  return (
+    lower.includes('status') ||
+    lower.includes('metode') ||
+    lower.includes('method') ||
+    lower.includes('bukti') ||
+    lower.includes('proof') ||
+    lower.includes('tanggal') ||
+    lower.includes('tgl') ||
+    lower.includes('date') ||
+    lower.includes('qty') ||
+    lower.includes('quantity') ||
+    lower.includes('cup') && !lower.includes('harga') && !lower.includes('price') ||
+    lower.includes('count') ||
+    lower.includes('phone') ||
+    lower.includes('kontak') ||
+    lower.includes('number') ||
+    lower.includes('nomor') ||
+    lower.includes('diskon') ||
+    lower.includes('discount') ||
+    lower.includes('ongkir') ||
+    lower.includes('shipping') ||
+    lower.includes('delivery_fee') ||
+    lower.includes('kembalian') ||
+    lower.includes('sisa') ||
+    lower.includes('uang_muka') ||
+    lower === 'dp' ||
+    lower.includes('jumlah_dp') ||
+    lower.includes('dp_amount')
+  );
+}
+
+export function resolveOrderAmountFromRow(
+  row: Record<string, unknown>,
+  cols: ColumnMapping,
+  cupCount = 0
+): number {
+  const safeCups = Number.isFinite(cupCount) && cupCount > 0 ? cupCount : 1;
+
+  // 1. Explicitly mapped amount column
+  if (
+    cols.amount &&
+    cols.amount.trim() &&
+    cols.amount in row &&
+    !isRecordedAuditColumn(cols.amount)
+  ) {
+    const rawVal = row[cols.amount];
+    if (rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== '') {
+      const parsed = parseRupiahAmount(rawVal);
+      if (STRICT_UNIT_PRICE_KEYS.has(cols.amount.toLowerCase())) {
+        return Math.round(parsed * safeCups);
+      }
+      return parsed;
+    }
+  }
+
+  // 2. Exact match on known order-total columns (prefer > 0)
+  let zeroFallback: number | null = null;
+  for (const key of ORDER_TOTAL_KEYS) {
+    if (key in row && !isExcludedAmountColumn(key, cols)) {
+      const rawVal = row[key];
+      if (rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== '') {
+        const parsed = parseRupiahAmount(rawVal);
+        if (parsed > 0) return parsed;
+        zeroFallback = 0;
+      }
+    }
+  }
+
+  // 3. Partial match on any column clearly representing order total / nominal
+  for (const key of Object.keys(row)) {
+    if (isExcludedAmountColumn(key, cols)) continue;
+    const lower = key.toLowerCase();
+    if (
+      lower.includes('total') ||
+      lower.includes('nominal') ||
+      lower.includes('tagihan') ||
+      lower.includes('amount') ||
+      lower.includes('rupiah') ||
+      lower.includes('subtotal') ||
+      lower.includes('harga_total') ||
+      lower.includes('biaya')
+    ) {
+      const rawVal = row[key];
+      if (rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== '') {
+        const parsed = parseRupiahAmount(rawVal);
+        if (parsed > 0) return parsed;
+        zeroFallback = 0;
+      }
+    }
+  }
+
+  // 4. Unit price fallback multiplied by cupCount
+  for (const key of ORDER_UNIT_PRICE_KEYS) {
+    if (key in row && !isExcludedAmountColumn(key, cols)) {
+      const rawVal = row[key];
+      if (rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== '') {
+        const parsed = parseRupiahAmount(rawVal);
+        if (parsed > 0) {
+          return Math.round(parsed * safeCups);
+        }
+        zeroFallback = 0;
+      }
+    }
+  }
+
+  return zeroFallback ?? 0;
+}
+
 function mapRowToOrder(
   row: Record<string, unknown>,
   config: SupabaseConnectionConfig
@@ -435,6 +604,7 @@ function mapRowToOrder(
   const rawAddress = row[cols.address];
 
   const cupNum = Number(rawCup);
+  const safeCups = Number.isFinite(cupNum) ? cupNum : 0;
   const rawNotes =
     row.notes != null
       ? String(row.notes)
@@ -447,13 +617,14 @@ function mapRowToOrder(
   return {
     id: (rawId as string | number) ?? '',
     orderDate: extractJakartaDate(rawDate),
-    cupCount: Number.isFinite(cupNum) ? cupNum : 0,
+    cupCount: safeCups,
     customerName: String(rawName ?? ''),
     phone: rawPhone != null ? String(rawPhone) : '',
     orderTime: resolveOrderTimeFromRow(row, cols),
     status: normalizeStatus(rawStatus, config.statusValues),
     rawStatus: rawStatus != null ? String(rawStatus) : undefined,
     address: rawAddress != null ? String(rawAddress) : '',
+    amount: resolveOrderAmountFromRow(row, cols, safeCups),
     notes: rawNotes,
     createdAt:
       (cols.createdAt && row[cols.createdAt]
@@ -503,6 +674,19 @@ function mapInputToRow(
 
   payload[cols.status] = config.statusValues[input.status] || input.status;
   payload[cols.address] = input.address.trim();
+
+  if (
+    cols.amount &&
+    cols.amount.trim() &&
+    input.amount !== undefined &&
+    Number.isFinite(input.amount) &&
+    input.amount >= 0
+  ) {
+    const cleanAmountCol = cols.amount.trim();
+    if (!STRICT_UNIT_PRICE_KEYS.has(cleanAmountCol.toLowerCase())) {
+      payload[cleanAmountCol] = Math.round(input.amount);
+    }
+  }
 
   return payload;
 }
@@ -781,6 +965,42 @@ export function autoDetectColumnMapping(
   })();
   const orderTime = detectedTimeCol;
 
+  const amount = (() => {
+    const tempCols: ColumnMapping = {
+      id,
+      orderDate,
+      cupCount,
+      customerName,
+      phone,
+      orderTime,
+      status,
+      address,
+    };
+    for (const cand of ORDER_TOTAL_KEYS) {
+      const exact = names.find((n) => n.toLowerCase() === cand.toLowerCase());
+      if (exact && !isExcludedAmountColumn(exact, tempCols)) return exact;
+    }
+    const partial = names.find((n) => {
+      if (isExcludedAmountColumn(n, tempCols)) return false;
+      const lower = n.toLowerCase();
+      return (
+        lower.includes('total') ||
+        lower.includes('nominal') ||
+        lower.includes('tagihan') ||
+        lower.includes('amount') ||
+        lower.includes('rupiah') ||
+        lower.includes('subtotal') ||
+        lower.includes('biaya')
+      );
+    });
+    if (partial) return partial;
+    for (const cand of ORDER_UNIT_PRICE_KEYS) {
+      const exact = names.find((n) => n.toLowerCase() === cand.toLowerCase());
+      if (exact && !isExcludedAmountColumn(exact, tempCols)) return exact;
+    }
+    return '';
+  })();
+
   const dateColMeta = columns.find((c) => c.name === orderDate);
   const dateColumnType =
     dateColMeta &&
@@ -800,6 +1020,7 @@ export function autoDetectColumnMapping(
       orderTime,
       status,
       address,
+      amount,
     },
     dateColumnType,
   };
@@ -913,6 +1134,24 @@ export async function insertOrderToSupabase(
     .select('*')
     .single();
 
+  // If mapped optional amount column doesn't exist in table, retry without it
+  if (
+    error &&
+    config.columns.amount &&
+    config.columns.amount in payload &&
+    isMissingColumnError(error.message, config.columns.amount)
+  ) {
+    const cleanPayload = { ...payload };
+    delete cleanPayload[config.columns.amount];
+    const retry = await client
+      .from(config.tableName)
+      .insert([cleanPayload])
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
   // If mapped orderTime column (e.g. 'jam') doesn't exist in table, fallback to writing [Jam: ...] in 'notes'
   if (
     error &&
@@ -922,6 +1161,13 @@ export async function insertOrderToSupabase(
   ) {
     const fallbackPayload = { ...payload };
     delete fallbackPayload[config.columns.orderTime];
+    if (
+      config.columns.amount &&
+      config.columns.amount in fallbackPayload &&
+      isMissingColumnError(error.message, config.columns.amount)
+    ) {
+      delete fallbackPayload[config.columns.amount];
+    }
     fallbackPayload.notes = mergeJamIntoNotes(input.orderTime, input.notes);
     const retry = await client
       .from(config.tableName)
@@ -953,6 +1199,25 @@ export async function updateOrderInSupabase(
     .select('*')
     .single();
 
+  // If mapped optional amount column doesn't exist in table, retry without it
+  if (
+    error &&
+    config.columns.amount &&
+    config.columns.amount in payload &&
+    isMissingColumnError(error.message, config.columns.amount)
+  ) {
+    const cleanPayload = { ...payload };
+    delete cleanPayload[config.columns.amount];
+    const retry = await client
+      .from(config.tableName)
+      .update(cleanPayload)
+      .eq(config.columns.id, id)
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
   // If mapped orderTime column (e.g. 'jam') doesn't exist in table, preserve existing notes & update [Jam: ...] in 'notes'
   if (
     error &&
@@ -971,6 +1236,13 @@ export async function updateOrderInSupabase(
     }
     const fallbackPayload = { ...payload };
     delete fallbackPayload[config.columns.orderTime];
+    if (
+      config.columns.amount &&
+      config.columns.amount in fallbackPayload &&
+      isMissingColumnError(error.message, config.columns.amount)
+    ) {
+      delete fallbackPayload[config.columns.amount];
+    }
     fallbackPayload.notes = mergeJamIntoNotes(input.orderTime, baseNotes);
     const retry = await client
       .from(config.tableName)

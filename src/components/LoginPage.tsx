@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import {
-  ChevronDown,
-  ChevronUp,
-  Database,
   Eye,
   EyeOff,
   Loader2,
@@ -48,14 +45,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeLogoSrc = customLogoUrl || BRAND_LOGO_URL;
-
-  const getHostLabel = (rawUrl: string) => {
-    try {
-      return new URL(rawUrl).hostname;
-    } catch {
-      return rawUrl;
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,57 +182,35 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
           </div>
 
-          {/* Collapsible Supabase Connection Settings */}
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setShowConnectionFields((v) => !v)}
-              className="w-full flex items-center justify-between text-xs font-medium text-[#425B4B] hover:text-[#14482C] py-1.5 cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-1.5 truncate">
-                <Database className="w-3.5 h-3.5 text-[#1B5E3A] shrink-0" />
-                <span className="truncate">
-                  {url.trim()
-                    ? `Server: ${getHostLabel(url.trim())}`
-                    : 'Atur Koneksi Supabase Admin'}
-                </span>
-              </span>
-              {showConnectionFields ? (
-                <ChevronUp className="w-4 h-4 shrink-0" />
-              ) : (
-                <ChevronDown className="w-4 h-4 shrink-0" />
-              )}
-            </button>
-
-            {showConnectionFields && (
-              <div className="mt-2 p-3.5 rounded-xl bg-[#F3F7F4] border border-[#DCE5DE] space-y-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#2E4235] mb-1">
-                    Supabase Project URL
-                  </label>
-                  <input
-                    type="url"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://xxxxx.supabase.co"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#2E4235] mb-1">
-                    Supabase Anon / Publishable Key
-                  </label>
-                  <input
-                    type="password"
-                    value={anonKey}
-                    onChange={(e) => setAnonKey(e.target.value)}
-                    placeholder="sb_publishable_... atau eyJ..."
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
-                  />
-                </div>
+          {/* Only show initial setup fields when no connection is saved yet */}
+          {showConnectionFields && (
+            <div className="mt-2 p-3.5 rounded-xl bg-[#F3F7F4] border border-[#DCE5DE] space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#2E4235] mb-1">
+                  Supabase Project URL
+                </label>
+                <input
+                  type="url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://xxxxx.supabase.co"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
+                />
               </div>
-            )}
-          </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#2E4235] mb-1">
+                  Supabase Anon / Publishable Key
+                </label>
+                <input
+                  type="password"
+                  value={anonKey}
+                  onChange={(e) => setAnonKey(e.target.value)}
+                  placeholder="sb_publishable_... atau eyJ..."
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
+                />
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"

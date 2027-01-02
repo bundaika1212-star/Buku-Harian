@@ -10,7 +10,6 @@ import {
   Loader2,
   LogOut,
   Pencil,
-  Plus,
   Printer,
   RefreshCw,
   Search,
@@ -552,26 +551,11 @@ export default function App() {
               <span>Logout</span>
             </button>
           </nav>
-
-          <div className="hidden sm:block shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setEditingOrder(null);
-                setFormError(null);
-                setFormOpen(true);
-              }}
-              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#1B5E3A] hover:bg-[#14482C] text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Order</span>
-            </button>
-          </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 py-4 sm:py-7 px-3 sm:px-6 pb-20 sm:pb-10">
+      <main className="flex-1 py-4 sm:py-7 px-3 sm:px-6 pb-8 sm:pb-10">
         {activeTab === 'settings' && (
           <SupabaseConfigView
             currentConfig={config}
@@ -858,23 +842,9 @@ export default function App() {
                         </p>
                         <p className="text-xs text-[#617368] mt-1.5 max-w-md mx-auto">
                           {orders.length === 0
-                            ? 'Klik tombol Tambah Order untuk mencatat pesanan baru pada tanggal ini, atau geser halaman ke tanggal lain.'
+                            ? 'Belum ada data pesanan dari sistem Admin pada tanggal ini. Geser halaman ke tanggal lain untuk melihat order lainnya.'
                             : 'Coba ubah kata kunci pencarian atau pilih filter status "Semua".'}
                         </p>
-                        {orders.length === 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingOrder(null);
-                              setFormError(null);
-                              setFormOpen(true);
-                            }}
-                            className="no-print mt-5 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B5E3A] hover:bg-[#14482C] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
-                          >
-                            <Plus className="w-4 h-4" />
-                            <span>TAMBAH ORDER</span>
-                          </button>
-                        )}
                       </div>
                     ) : (
                       <>
@@ -1072,24 +1042,6 @@ export default function App() {
           </div>
         )}
       </main>
-
-      {/* Mobile Floating Bottom Add Button for Thumb Reachability (<= 15% sticky cap) */}
-      {activeTab === 'ledger' && (
-        <div className="no-print sm:hidden fixed bottom-4 right-4 z-30">
-          <button
-            type="button"
-            onClick={() => {
-              setEditingOrder(null);
-              setFormError(null);
-              setFormOpen(true);
-            }}
-            className="min-h-[48px] px-5 py-3 rounded-2xl bg-[#1B5E3A] hover:bg-[#14482C] text-white text-sm font-semibold shadow-lg inline-flex items-center gap-2 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>TAMBAH ORDER</span>
-          </button>
-        </div>
-      )}
 
       {/* Calendar Picker Modal */}
       {calendarOpen && (

@@ -80,6 +80,18 @@ export function getMonthStartJakarta(dateStr: string = getTodayJakarta()): strin
 }
 
 /**
+ * Returns whole-day difference (toDate - fromDate) between two YYYY-MM-DD strings without DST drift.
+ */
+export function getDaysBetweenDates(fromDate: string, toDate: string): number {
+  const [fy, fm, fd] = fromDate.split('-').map(Number);
+  const [ty, tm, td] = toDate.split('-').map(Number);
+  if (!fy || !fm || !fd || !ty || !tm || !td) return 0;
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  return Math.floor((toUtc - fromUtc) / (24 * 60 * 60 * 1000));
+}
+
+/**
  * Formats YYYY-MM-DD as "13 Desember 2026"
  */
 export function formatIndonesianDate(dateStr: string): string {

@@ -51,11 +51,12 @@ import { CalendarPopover } from './components/CalendarPopover';
 import { OrderFormModal } from './components/OrderFormModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { RecapView } from './components/RecapView';
+import { UnpaidOrdersView } from './components/UnpaidOrdersView';
 import { SupabaseConfigView } from './components/SupabaseConfigModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { LoginPage } from './components/LoginPage';
 
-type AppTab = 'ledger' | 'recap' | 'settings';
+type AppTab = 'ledger' | 'recap' | 'unpaid' | 'settings';
 
 export default function App() {
   const today = getTodayJakarta();
@@ -93,6 +94,7 @@ export default function App() {
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [loadProgress, setLoadProgress] = useState<FetchProgressInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [realtimeTick, setRealtimeTick] = useState(0);
   const dailyRequestIdRef = useRef(0);
 
   // Filters
@@ -213,6 +215,7 @@ export default function App() {
         { event: '*', schema: 'public', table: config.tableName },
         () => {
           void refreshDailyOrders();
+          setRealtimeTick((prev) => prev + 1);
         }
       )
       .subscribe();
@@ -398,6 +401,14 @@ export default function App() {
     }
   };
 
+  const handleMarkLocalOrderPaid = useCallback((orderId: string | number) => {
+    setSessionFallbackOrders((prev) =>
+      prev.map((item) =>
+        item.id === orderId ? { ...item, status: 'Lunas', rawStatus: 'Lunas' } : item
+      )
+    );
+  }, []);
+
   const handleConfirmDelete = async () => {
     if (!deletingOrder) return;
     setIsDeleting(true);
@@ -528,7 +539,7 @@ export default function App() {
             Fresh Coconut
           </button>
 
-          <nav className="flex items-center gap-3 sm:gap-7 text-xs sm:text-sm font-medium">
+          <nav className="flex items-center gap-2.5 sm:gap-6 text-xs sm:text-sm font-medium">
             <button
               type="button"
               onClick={() => setActiveTab('ledger')}
@@ -555,6 +566,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('unpaid')}
+              className={`py-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 ${
+                activeTab === 'unpaid'
+                  ? 'text-[#B45309] font-semibold border-[#B45309]'
+                  : 'text-[#556B5D] border-transparent hover:text-[#17231C]'
+              }`}
+            >
+              <span className="hidden sm:inline">Belum Bayar</span>
+              <span className="sm:hidden">Tagihan</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('settings')}
               className={`py-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 ${
                 activeTab === 'settings'
@@ -568,11 +591,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="py-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 border-transparent text-[#B91C1C] hover:text-[#991B1B] inline-flex items-center gap-1"
+              className="py-1 px-1 sm:px-0 whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 border-transparent text-[#B91C1C] hover:text-[#991B1B] inline-flex items-center gap-1"
               title="Keluar dari akun"
+              aria-label="Logout"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Logout</span>
+              <LogOut className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </nav>
         </div>
@@ -600,6 +624,21 @@ export default function App() {
               navigateToDate(dateStr);
               setActiveTab('ledger');
             }}
+          />
+        )}
+
+        {activeTab === 'unpaid' && (
+          <UnpaidOrdersView
+            supabaseClient={supabaseClient}
+            config={config}
+            localOrders={sessionFallbackOrders}
+            refreshTick={realtimeTick}
+            onOpenDatePage={(dateStr) => {
+              navigateToDate(dateStr);
+              setActiveTab('ledger');
+            }}
+            onMarkLocalOrderPaid={handleMarkLocalOrderPaid}
+            onShowToast={showToast}
           />
         )}
 

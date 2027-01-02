@@ -1230,6 +1230,32 @@ export async function fetchOrdersByDateRange(
   return rows.map((row) => mapRowToOrder(row, config));
 }
 
+export async function fetchAllUnpaidOrders(
+  client: SupabaseClient,
+  config: SupabaseConnectionConfig,
+  options?: FetchOrdersOptions
+): Promise<OrderRecord[]> {
+  const { columns } = config;
+
+  const { rows, cancelled } = await fetchAllRowsPaginated({
+    client,
+    config,
+    applyFilters: (query) => query,
+    primaryOrderCol: columns.orderDate,
+    primaryAscending: true,
+    errorLabel: 'Gagal memuat pesanan belum bayar',
+    options,
+  });
+
+  if (cancelled) {
+    return [];
+  }
+
+  return rows
+    .map((row) => mapRowToOrder(row, config))
+    .filter((order) => order.status === 'Belum Bayar');
+}
+
 function isMissingColumnError(message: string, colName: string): boolean {
   const lower = message.toLowerCase();
   const target = colName.toLowerCase();

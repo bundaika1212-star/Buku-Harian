@@ -1049,31 +1049,142 @@ export function autoDetectStatusValues(
   return result;
 }
 
+export interface FetchProgressInfo {
+  loaded: number;
+  total: number | null;
+}
+
+export interface FetchOrdersOptions {
+  onProgress?: (info: FetchProgressInfo) => void;
+  isCancelled?: () => boolean;
+}
+
+const SUPABASE_FETCH_BATCH_SIZE = 1000;
+const SUPABASE_MAX_BATCHES = 500;
+
+interface PaginatedQueryParams {
+  client: SupabaseClient;
+  config: SupabaseConnectionConfig;
+  applyFilters: (query: ReturnType<ReturnType<SupabaseClient['from']>['select']>) => ReturnType<ReturnType<SupabaseClient['from']>['select']>;
+  primaryOrderCol: string;
+  primaryAscending: boolean;
+  errorLabel: string;
+  options?: FetchOrdersOptions;
+}
+
+async function fetchAllRowsPaginated({
+  client,
+  config,
+  applyFilters,
+  primaryOrderCol,
+  primaryAscending,
+  errorLabel,
+  options,
+}: PaginatedQueryParams): Promise<{ rows: Record<string, unknown>[]; cancelled: boolean }> {
+  const { tableName, columns } = config;
+  const idCol = columns.id || primaryOrderCol;
+
+  const allRows: Record<string, unknown>[] = [];
+  const seenIds = new Set<string>();
+  let totalCount: number | null = null;
+  let offset = 0;
+
+  for (let batchIndex = 0; batchIndex < SUPABASE_MAX_BATCHES; batchIndex++) {
+    if (options?.isCancelled?.()) {
+      return { rows: [], cancelled: true };
+    }
+
+    const baseSelect =
+      batchIndex === 0
+        ? client.from(tableName).select('*', { count: 'exact' })
+        : client.from(tableName).select('*');
+
+    let query = applyFilters(baseSelect).order(primaryOrderCol, {
+      ascending: primaryAscending,
+    });
+    if (idCol && idCol !== primaryOrderCol) {
+      query = query.order(idCol, { ascending: true });
+    }
+
+    const { data, error, count } = await query.range(
+      offset,
+      offset + SUPABASE_FETCH_BATCH_SIZE - 1
+    );
+
+    if (options?.isCancelled?.()) {
+      return { rows: [], cancelled: true };
+    }
+
+    if (error) {
+      const progressNote =
+        allRows.length > 0 ? ` (${allRows.length} data pertama sempat terbaca)` : '';
+      throw new Error(`${errorLabel}${progressNote}: ${error.message}`);
+    }
+
+    if (batchIndex === 0 && typeof count === 'number') {
+      totalCount = count;
+    }
+
+    const batch = (data ?? []) as Record<string, unknown>[];
+    if (batch.length === 0) {
+      break;
+    }
+
+    for (const row of batch) {
+      const rawId = columns.id ? row[columns.id] : undefined;
+      if (rawId !== undefined && rawId !== null && String(rawId) !== '') {
+        const key = String(rawId);
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+      }
+      allRows.push(row);
+    }
+
+    offset += batch.length;
+    options?.onProgress?.({ loaded: allRows.length, total: totalCount });
+
+    if (totalCount !== null) {
+      if (offset >= totalCount) {
+        break;
+      }
+    } else if (batch.length < SUPABASE_FETCH_BATCH_SIZE) {
+      break;
+    }
+  }
+
+  return { rows: allRows, cancelled: false };
+}
+
 export async function fetchOrdersByDate(
   client: SupabaseClient,
   config: SupabaseConnectionConfig,
-  dateStr: string
+  dateStr: string,
+  options?: FetchOrdersOptions
 ): Promise<OrderRecord[]> {
-  const { tableName, columns, dateColumnType } = config;
-  let query = client.from(tableName).select('*');
-
-  if (dateColumnType === 'timestamp') {
-    const { startIso, endIso } = jakartaDateToUtcRange(dateStr);
-    query = query.gte(columns.orderDate, startIso).lte(columns.orderDate, endIso);
-  } else {
-    query = query.eq(columns.orderDate, dateStr);
-  }
-
+  const { columns, dateColumnType } = config;
   const orderCol = columns.id || columns.orderDate;
-  const { data, error } = await query.order(orderCol, { ascending: true });
 
-  if (error) {
-    throw new Error(`Gagal memuat order: ${error.message}`);
+  const { rows, cancelled } = await fetchAllRowsPaginated({
+    client,
+    config,
+    applyFilters: (query) => {
+      if (dateColumnType === 'timestamp') {
+        const { startIso, endIso } = jakartaDateToUtcRange(dateStr);
+        return query.gte(columns.orderDate, startIso).lte(columns.orderDate, endIso);
+      }
+      return query.eq(columns.orderDate, dateStr);
+    },
+    primaryOrderCol: orderCol,
+    primaryAscending: true,
+    errorLabel: 'Gagal memuat order',
+    options,
+  });
+
+  if (cancelled) {
+    return [];
   }
 
-  const mapped = ((data ?? []) as Record<string, unknown>[]).map((row) =>
-    mapRowToOrder(row, config)
-  );
+  const mapped = rows.map((row) => mapRowToOrder(row, config));
 
   return mapped.sort((a, b) => {
     const aMissing = !a.orderTime || a.orderTime === '-';
@@ -1090,27 +1201,33 @@ export async function fetchOrdersByDateRange(
   client: SupabaseClient,
   config: SupabaseConnectionConfig,
   startDate: string,
-  endDate: string
+  endDate: string,
+  options?: FetchOrdersOptions
 ): Promise<OrderRecord[]> {
-  const { tableName, columns, dateColumnType } = config;
-  let query = client.from(tableName).select('*');
+  const { columns, dateColumnType } = config;
 
-  if (dateColumnType === 'timestamp') {
-    const startUtc = jakartaDateToUtcRange(startDate).startIso;
-    const endUtc = jakartaDateToUtcRange(endDate).endIso;
-    query = query.gte(columns.orderDate, startUtc).lte(columns.orderDate, endUtc);
-  } else {
-    query = query.gte(columns.orderDate, startDate).lte(columns.orderDate, endDate);
+  const { rows, cancelled } = await fetchAllRowsPaginated({
+    client,
+    config,
+    applyFilters: (query) => {
+      if (dateColumnType === 'timestamp') {
+        const startUtc = jakartaDateToUtcRange(startDate).startIso;
+        const endUtc = jakartaDateToUtcRange(endDate).endIso;
+        return query.gte(columns.orderDate, startUtc).lte(columns.orderDate, endUtc);
+      }
+      return query.gte(columns.orderDate, startDate).lte(columns.orderDate, endDate);
+    },
+    primaryOrderCol: columns.orderDate,
+    primaryAscending: false,
+    errorLabel: 'Gagal memuat rekap order',
+    options,
+  });
+
+  if (cancelled) {
+    return [];
   }
 
-  const { data, error } = await query.order(columns.orderDate, { ascending: false });
-  if (error) {
-    throw new Error(`Gagal memuat rekap order: ${error.message}`);
-  }
-
-  return ((data ?? []) as Record<string, unknown>[]).map((row) =>
-    mapRowToOrder(row, config)
-  );
+  return rows.map((row) => mapRowToOrder(row, config));
 }
 
 function isMissingColumnError(message: string, colName: string): boolean {

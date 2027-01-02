@@ -1,14 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, Printer, RefreshCw } from 'lucide-react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { DailyRecapItem, OrderRecord, SupabaseConnectionConfig } from '../types/order';
 import {
   formatIndonesianDate,
   formatIndonesianDay,
+  getMonthStartJakarta,
   getTodayJakarta,
   shiftDateString,
 } from '../utils/dateUtils';
-import { fetchOrdersByDateRange } from '../services/supabaseService';
+import { fetchOrdersByDateRange, FetchProgressInfo } from '../services/supabaseService';
 import { exportRecapToCsv } from '../utils/exportUtils';
 import { formatRupiah } from '../utils/currencyUtils';
 
@@ -30,11 +31,26 @@ export const RecapView: React.FC<RecapViewProps> = ({
   const [endDate, setEndDate] = useState(today);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<FetchProgressInfo | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
 
-  const loadRecap = async () => {
+  const presetRanges = useMemo(
+    () => ({
+      last7: { label: '7 Hari', start: shiftDateString(today, -6), end: today },
+      last30: { label: '30 Hari', start: shiftDateString(today, -29), end: today },
+      thisMonth: { label: 'Bulan Ini', start: getMonthStartJakarta(today), end: today },
+    }),
+    [today]
+  );
+
+  const loadRecap = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setErrorMsg(null);
+
     if (!supabaseClient) {
+      setLoadProgress(null);
+      setLoading(false);
       setOrders(
         localOrders.filter((o) => o.orderDate >= startDate && o.orderDate <= endDate)
       );
@@ -42,20 +58,44 @@ export const RecapView: React.FC<RecapViewProps> = ({
     }
 
     setLoading(true);
+    setLoadProgress(null);
     try {
-      const data = await fetchOrdersByDateRange(supabaseClient, config, startDate, endDate);
-      setOrders(data);
+      const data = await fetchOrdersByDateRange(
+        supabaseClient,
+        config,
+        startDate,
+        endDate,
+        {
+          onProgress: (info) => {
+            if (requestIdRef.current === requestId) {
+              setLoadProgress(info);
+            }
+          },
+          isCancelled: () => requestIdRef.current !== requestId,
+        }
+      );
+      if (requestIdRef.current === requestId) {
+        setOrders(data);
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat rekap order.');
+      if (requestIdRef.current === requestId) {
+        setOrders([]);
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat rekap order.');
+      }
     } finally {
-      setLoading(false);
+      if (requestIdRef.current === requestId) {
+        setLoading(false);
+        setLoadProgress(null);
+      }
     }
-  };
+  }, [supabaseClient, config, startDate, endDate, localOrders]);
 
   useEffect(() => {
     void loadRecap();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startDate, endDate, supabaseClient, config.tableName, localOrders]);
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [loadRecap]);
 
   const dailyRecaps = useMemo<DailyRecapItem[]>(() => {
     const map = new Map<string, DailyRecapItem>();
@@ -141,55 +181,85 @@ export const RecapView: React.FC<RecapViewProps> = ({
           </p>
         </div>
 
-        <div className="no-print flex flex-wrap items-end gap-3">
-          <div>
-            <label className="block text-[11px] font-semibold text-[#556B5D] mb-1">
-              Dari Tanggal
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="min-h-[42px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
-            />
+        <div className="no-print flex flex-col items-start lg:items-end gap-2.5">
+          <div
+            className="flex items-center gap-1 p-1 bg-[#EFF4F0] rounded-xl"
+            role="group"
+            aria-label="Pintasan rentang tanggal rekap"
+          >
+            {(['last7', 'last30', 'thisMonth'] as const).map((key) => {
+              const preset = presetRanges[key];
+              const isActive = startDate === preset.start && endDate === preset.end;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setStartDate(preset.start);
+                    setEndDate(preset.end);
+                  }}
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isActive
+                      ? 'bg-white text-[#14482C] shadow-xs'
+                      : 'text-[#556B5D] hover:text-[#17231C]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-[#556B5D] mb-1">
-              Sampai Tanggal
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="min-h-[42px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
-            />
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-[#556B5D] mb-1">
+                Dari Tanggal
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-[#556B5D] mb-1">
+                Sampai Tanggal
+              </label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#CBD6CE] bg-white text-xs font-mono text-[#17231C]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadRecap()}
+              disabled={loading}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#CBD6CE] bg-white hover:bg-[#EDF2EE] text-xs font-semibold text-[#17231C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportRecapToCsv(dailyRecaps, startDate, endDate)}
+              disabled={dailyRecaps.length === 0 || loading}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#CBD6CE] bg-white hover:bg-[#EDF2EE] text-xs font-semibold text-[#17231C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Ekspor CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1B5E3A] hover:bg-[#14482C] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Cetak PDF</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadRecap()}
-            disabled={loading}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#CBD6CE] bg-white hover:bg-[#EDF2EE] text-xs font-semibold text-[#17231C] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => exportRecapToCsv(dailyRecaps, startDate, endDate)}
-            disabled={dailyRecaps.length === 0}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#CBD6CE] bg-white hover:bg-[#EDF2EE] text-xs font-semibold text-[#17231C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Ekspor CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1B5E3A] hover:bg-[#14482C] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak PDF</span>
-          </button>
         </div>
       </div>
 
@@ -235,9 +305,37 @@ export const RecapView: React.FC<RecapViewProps> = ({
 
       <div className="p-4 sm:p-6 overflow-x-auto">
         {loading ? (
-          <div className="py-12 flex items-center justify-center gap-2 text-sm text-[#556B5D]">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span>Memuat rekap order...</span>
+          <div className="py-14 flex flex-col items-center justify-center gap-3 text-sm text-[#556B5D]">
+            <div className="flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#1B5E3A]" />
+              <span className="tabular-nums">
+                {loadProgress &&
+                (loadProgress.total === null
+                  ? loadProgress.loaded > 0
+                  : loadProgress.total > 1000 || loadProgress.loaded < loadProgress.total)
+                  ? `Memuat ${loadProgress.loaded.toLocaleString('id-ID')}${
+                      loadProgress.total !== null
+                        ? ` / ${loadProgress.total.toLocaleString('id-ID')}`
+                        : ''
+                    } pesanan...`
+                  : 'Memuat rekap order...'}
+              </span>
+            </div>
+            {loadProgress &&
+              loadProgress.total !== null &&
+              loadProgress.total > 1000 && (
+                <div className="w-full max-w-xs h-1.5 rounded-full bg-[#DCE5DE] overflow-hidden">
+                  <div
+                    className="h-full bg-[#1B5E3A] transition-all duration-200"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((loadProgress.loaded / Math.max(1, loadProgress.total)) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
           </div>
         ) : dailyRecaps.length === 0 ? (
           <div className="py-14 text-center">
@@ -245,7 +343,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
               Belum ada catatan order pada rentang tanggal ini
             </p>
             <p className="text-xs text-[#617368] mt-1">
-              Ubah rentang tanggal atau tambahkan order pada halaman Buku Harian.
+              Coba pilih rentang tanggal lain seperti 30 Hari atau Bulan Ini.
             </p>
           </div>
         ) : (

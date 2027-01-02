@@ -33,6 +33,7 @@ import {
   createSupabaseClientInstance,
   deleteOrderFromSupabase,
   fetchOrdersByDate,
+  FetchProgressInfo,
   getDefaultConfig,
   insertOrderToSupabase,
   loadSavedLogo,
@@ -90,7 +91,9 @@ export default function App() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [sessionFallbackOrders, setSessionFallbackOrders] = useState<OrderRecord[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<FetchProgressInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const dailyRequestIdRef = useRef(0);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -151,8 +154,11 @@ export default function App() {
 
   // Fetch orders for active date
   const refreshDailyOrders = useCallback(async () => {
+    const requestId = ++dailyRequestIdRef.current;
     setLoadError(null);
     if (!supabaseClient) {
+      setLoadProgress(null);
+      setLoadingOrders(false);
       const filtered = sessionFallbackOrders
         .filter((o) => o.orderDate === selectedDate)
         .sort((a, b) => a.orderTime.localeCompare(b.orderTime));
@@ -161,15 +167,30 @@ export default function App() {
     }
 
     setLoadingOrders(true);
+    setLoadProgress(null);
     try {
-      const data = await fetchOrdersByDate(supabaseClient, config, selectedDate);
-      setOrders(data);
+      const data = await fetchOrdersByDate(supabaseClient, config, selectedDate, {
+        onProgress: (info) => {
+          if (dailyRequestIdRef.current === requestId) {
+            setLoadProgress(info);
+          }
+        },
+        isCancelled: () => dailyRequestIdRef.current !== requestId,
+      });
+      if (dailyRequestIdRef.current === requestId) {
+        setOrders(data);
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal mengambil data dari Supabase.';
-      setLoadError(msg);
-      setOrders([]);
+      if (dailyRequestIdRef.current === requestId) {
+        const msg = err instanceof Error ? err.message : 'Gagal mengambil data dari Supabase.';
+        setLoadError(msg);
+        setOrders([]);
+      }
     } finally {
-      setLoadingOrders(false);
+      if (dailyRequestIdRef.current === requestId) {
+        setLoadingOrders(false);
+        setLoadProgress(null);
+      }
     }
   }, [supabaseClient, config, selectedDate, sessionFallbackOrders]);
 
@@ -177,6 +198,9 @@ export default function App() {
     if (activeTab === 'ledger') {
       void refreshDailyOrders();
     }
+    return () => {
+      dailyRequestIdRef.current += 1;
+    };
   }, [activeTab, refreshDailyOrders]);
 
   // Supabase Realtime subscription so WebApp Admin edits reflect immediately
@@ -829,9 +853,40 @@ export default function App() {
                   {/* Content Area: Loading / Empty / Table + Mobile Cards */}
                   <div className="min-h-[320px]">
                     {loadingOrders ? (
-                      <div className="py-20 flex flex-col items-center justify-center gap-2 text-sm text-[#556B5D]">
+                      <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[#556B5D]">
                         <Loader2 className="w-6 h-6 animate-spin text-[#1B5E3A]" />
-                        <span>Memuat halaman order {formatIndonesianDate(selectedDate)}...</span>
+                        <span className="tabular-nums">
+                          {loadProgress &&
+                          (loadProgress.total === null
+                            ? loadProgress.loaded > 0
+                            : loadProgress.total > 1000 ||
+                              loadProgress.loaded < loadProgress.total)
+                            ? `Memuat ${loadProgress.loaded.toLocaleString('id-ID')}${
+                                loadProgress.total !== null
+                                  ? ` / ${loadProgress.total.toLocaleString('id-ID')}`
+                                  : ''
+                              } pesanan (${formatIndonesianDate(selectedDate)})...`
+                            : `Memuat halaman order ${formatIndonesianDate(selectedDate)}...`}
+                        </span>
+                        {loadProgress &&
+                          loadProgress.total !== null &&
+                          loadProgress.total > 1000 && (
+                            <div className="w-full max-w-xs h-1.5 rounded-full bg-[#DCE5DE] overflow-hidden">
+                              <div
+                                className="h-full bg-[#1B5E3A] transition-all duration-200"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    Math.round(
+                                      (loadProgress.loaded /
+                                        Math.max(1, loadProgress.total)) *
+                                        100
+                                    )
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          )}
                       </div>
                     ) : filteredOrders.length === 0 ? (
                       <div className="py-16 px-6 text-center">

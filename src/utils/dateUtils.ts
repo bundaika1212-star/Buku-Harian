@@ -71,6 +71,15 @@ export function shiftDateString(dateStr: string, deltaDays: number): string {
 }
 
 /**
+ * Returns the first day (YYYY-MM-01) of the month containing dateStr (or today in Asia/Jakarta).
+ */
+export function getMonthStartJakarta(dateStr: string = getTodayJakarta()): string {
+  const [y, m] = dateStr.split('-');
+  if (!y || !m) return getTodayJakarta();
+  return `${y}-${m}-01`;
+}
+
+/**
  * Formats YYYY-MM-DD as "13 Desember 2026"
  */
 export function formatIndonesianDate(dateStr: string): string {
